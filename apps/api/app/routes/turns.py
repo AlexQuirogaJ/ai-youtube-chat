@@ -1,0 +1,200 @@
+import hashlib
+import json
+from datetime import datetime, time, timedelta, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Response
+from pydantic import Field, model_validator
+from sqlalchemy import func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
+
+from ..config import settings
+from ..db import db_session
+from ..errors import error
+from ..generation import ModelFailure, build_messages, generate, input_token_bound, provider_key, verified_citations
+from ..models import DailyQuota, Operation, Turn
+from .auth import CurrentAccount
+from .chats import Body, PageLimit, PageOffset, ensure_idle, expire_pending, owned_chat, owned_prompt, page
+
+router = APIRouter(prefix="/api", tags=["generation"])
+
+
+class TurnInput(Body):
+    operation_id: UUID
+    question: str | None = Field(default=None, max_length=8_000)
+    prompt_id: UUID | None = None
+    context_version: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def require_input(self):
+        if not self.question and self.prompt_id is None:
+            raise ValueError("a question or saved prompt is required")
+        if self.prompt_id and len(self.question or "") > 2_000:
+            raise ValueError("the complement to a saved prompt is too long")
+        return self
+
+
+def reset_time(day):
+    return datetime.combine(day + timedelta(days=1), time.min, timezone.utc).isoformat()
+
+
+def reserve_quota(db, account_id, day):
+    config = settings()
+    for scope, maximum in (("global", config.daily_global_requests), (str(account_id), config.daily_user_requests)):
+        statement = insert(DailyQuota).values(day=day, scope=scope, used=1)
+        reserved = db.scalar(statement.on_conflict_do_update(
+            index_elements=[DailyQuota.day, DailyQuota.scope],
+            set_={"used": DailyQuota.used + 1}, where=DailyQuota.used < maximum,
+        ).returning(DailyQuota.used))
+        if reserved is None:
+            raise error(429, "global_quota_exhausted" if scope == "global" else "user_quota_exhausted",
+                        reset_at=reset_time(day))
+
+
+def show_turn(turn, source):
+    return {
+        "id": turn.id, "operation_id": turn.operation_id, "question": turn.question,
+        "prompt": turn.prompt_snapshot, "answer": turn.answer, "citations": turn.citations,
+        "source_version": source.version, "video_id": source.video_id,
+        "range": {"start": turn.range_start, "end": turn.range_end},
+        "context_version": turn.context_version, "status": turn.status, "error": turn.error,
+        "insufficient_evidence": turn.insufficient_evidence, "created_at": turn.created_at,
+    }
+
+
+def find_turn(db, chat_id, operation_id):
+    turn = db.scalar(select(Turn).where(Turn.chat_id == chat_id, Turn.operation_id == operation_id))
+    if turn is None:
+        raise error(410, "turn_removed")
+    return turn
+
+
+def use_existing(db, existing, chat, source, fingerprint, response):
+    if existing.chat_id != chat.id or existing.fingerprint != fingerprint:
+        raise error(409, "operation_conflict")
+    expire_pending(db, chat.id)
+    turn = find_turn(db, chat.id, existing.id)
+    response.status_code = 202 if turn.status == "pending" else 200
+    return show_turn(turn, source)
+
+
+@router.get("/usage")
+def usage(account: CurrentAccount):
+    config = settings()
+    day = datetime.now(timezone.utc).date()
+    scopes = ("global", str(account.id))
+    with db_session() as db:
+        used = dict(db.execute(select(DailyQuota.scope, DailyQuota.used).where(
+            DailyQuota.day == day, DailyQuota.scope.in_(scopes)
+        )).all())
+    return {
+        "reset_at": reset_time(day), "user_used": used.get(scopes[1], 0), "global_used": used.get(scopes[0], 0),
+        "daily_user_limit": config.daily_user_requests, "daily_global_limit": config.daily_global_requests,
+        "max_context_tokens": config.max_context_tokens, "max_output_tokens": config.max_output_tokens,
+    }
+
+
+@router.get("/chats/{chat_id}/turns")
+def list_turns(chat_id: UUID, account: CurrentAccount, limit: PageLimit = 30, offset: PageOffset = 0):
+    with db_session() as db, db.begin():
+        chat, source = owned_chat(db, account.id, chat_id)
+        expire_pending(db, chat.id)
+        turns = db.scalars(select(Turn).where(Turn.chat_id == chat.id)
+                          .order_by(Turn.created_at.desc(), Turn.id.desc()).limit(limit + 1).offset(offset))
+        return page([show_turn(turn, source) for turn in turns], limit, offset)
+
+
+@router.get("/chats/{chat_id}/operations/{operation_id}")
+def get_operation(chat_id: UUID, operation_id: UUID, account: CurrentAccount, response: Response):
+    with db_session() as db, db.begin():
+        chat, source = owned_chat(db, account.id, chat_id)
+        operation = db.get(Operation, (account.id, operation_id))
+        if operation is None or operation.chat_id != chat.id:
+            raise error(404, "operation_not_found")
+        expire_pending(db, chat.id)
+        turn = find_turn(db, chat.id, operation_id)
+        response.status_code = 202 if turn.status == "pending" else 200
+        return show_turn(turn, source)
+
+
+@router.post("/chats/{chat_id}/turns", status_code=201)
+def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, response: Response):
+    config = settings()
+    fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    with db_session() as db, db.begin():
+        chat, source = owned_chat(db, account.id, chat_id, lock=True)
+        existing = db.get(Operation, (account.id, body.operation_id))
+        if existing is not None:
+            return use_existing(db, existing, chat, source, fingerprint, response)
+
+        ensure_idle(db, chat.id)
+        if body.context_version != chat.context_version:
+            raise error(409, "context_changed", context_version=chat.context_version)
+        evidence = [segment for segment in source.segments
+                    if segment["start"] >= chat.range_start and segment["end"] <= chat.range_end]
+        if not evidence:
+            raise error(422, "range_has_no_subtitles")
+        snapshot = None
+        if body.prompt_id:
+            prompt = owned_prompt(db, account.id, body.prompt_id)
+            snapshot = {"title": prompt.title, "instructions": prompt.instructions, "complement": body.question}
+
+        prior = db.execute(select(Turn.question, Turn.prompt_snapshot, Turn.answer).where(
+            Turn.chat_id == chat.id, Turn.context_version == chat.context_version, Turn.status == "completed"
+        ).order_by(Turn.created_at, Turn.id))
+        base_messages = build_messages(evidence, [], body.question, snapshot)
+        estimated = input_token_bound(base_messages)
+        history = []
+        for question, prompt, answer in prior.yield_per(20):
+            if estimated > config.max_context_tokens:
+                break
+            item = {"question": question, "prompt": prompt, "answer": answer}
+            history.append(item)
+            estimated += len(json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode())
+            if len(history) > 1:
+                estimated += 1
+        if estimated > config.max_context_tokens:
+            raise error(422, "context_too_large", estimated_tokens=estimated, max_tokens=config.max_context_tokens)
+        messages = build_messages(evidence, history, body.question, snapshot) if history else base_messages
+
+        key = provider_key()
+        if not key:
+            raise error(503, "generation_unavailable")
+        statement = insert(Operation).values(
+            account_id=account.id, id=body.operation_id, chat_id=chat.id, fingerprint=fingerprint
+        ).on_conflict_do_nothing(index_elements=[Operation.account_id, Operation.id])
+        if db.scalar(statement.returning(Operation.id)) is None:
+            existing = db.get(Operation, (account.id, body.operation_id))
+            return use_existing(db, existing, chat, source, fingerprint, response)
+
+        # Serialize admission across the UTC date boundary as well as within a quota day.
+        db.execute(text("SELECT pg_advisory_xact_lock(1498694472, 1)"))
+        now = datetime.now(timezone.utc)
+        reserve_quota(db, account.id, now.date())
+        active = db.scalar(select(func.count()).select_from(Turn).where(
+            Turn.status == "pending", Turn.expires_at > now,
+        ))
+        if active >= config.max_concurrent_generations:
+            raise error(429, "generation_busy")
+        turn = Turn(
+            chat_id=chat.id, operation_id=body.operation_id, source_id=source.id,
+            context_version=chat.context_version, range_start=chat.range_start, range_end=chat.range_end,
+            question=body.question, prompt_snapshot=snapshot, expires_at=now + timedelta(seconds=90),
+        )
+        chat.updated_at = now
+        db.add(turn)
+
+    try:
+        reply = generate(messages, key)
+        citations = verified_citations(reply, evidence)
+        outcome = {
+            "status": "completed", "answer": reply.answer, "citations": citations,
+            "insufficient_evidence": reply.insufficient_evidence,
+        }
+    except ModelFailure as failure:
+        outcome = {"status": "failed", "error": str(failure)}
+
+    with db_session() as db, db.begin():
+        db.execute(update(Turn).where(Turn.id == turn.id, Turn.status == "pending").values(**outcome))
+        saved = find_turn(db, chat_id, body.operation_id)
+        return show_turn(saved, source)

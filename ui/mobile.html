@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YT Chat — Móvil en Modo Oscuro con Prompts Guardados</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+        globalThis.tailwind = globalThis.tailwind || {};
+        globalThis.tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        'accent': '#8AB4FF',
+                        'success': '#34D399',
+                        'warning': '#FBBF24',
+                        'error': '#F87171',
+                        'dark-primary': '#8AB4FF',
+                        'dark-on-primary': '#0A255C',
+                        'dark-primary-container': '#1A3668',
+                        'dark-on-primary-container': '#D1E1FF',
+                        'dark-surface': '#1B1F27',
+                        'dark-on-surface': '#F2F4F8',
+                        'dark-surface-container': '#111318',
+                        'dark-surface-container-high': '#252B36',
+                        'dark-outline': '#323B4B',
+                        'dark-outline-variant': '#242A35',
+                    },
+                    borderRadius: {
+                        'sm': '4px',
+                        'DEFAULT': '6px',
+                        'md': '8px',
+                        'lg': '12px',
+                        'xl': '16px',
+                        'full': '9999px',
+                    },
+                    spacing: {
+                        'gutter-xs': '4px',
+                        'gutter-sm': '8px',
+                        'gutter-md': '16px',
+                        'gutter-lg': '24px',
+                        'gutter-xl': '32px',
+                        'section': '40px',
+                        'page-margin': '24px',
+                    },
+                    fontFamily: {
+                        'display': ['"Red Hat Display"', 'sans-serif'],
+                        'headline': ['"Red Hat Display"', 'sans-serif'],
+                        'title': ['"Red Hat Display"', 'sans-serif'],
+                        'body': ['"Commissioner"', 'sans-serif'],
+                        'label': ['"Commissioner"', 'sans-serif'],
+                        'mono': ['"Spline Sans Mono"', 'monospace'],
+                    },
+                    fontSize: {
+                        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.02em', fontWeight: '700' }],
+                        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.01em', fontWeight: '700' }],
+                        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.01em', fontWeight: '600' }],
+                        'headline-lg-mobile': ['20px', { lineHeight: '28px', fontWeight: '600' }],
+                        'headline-sm': ['18px', { lineHeight: '24px', fontWeight: '600' }],
+                        'title-md': ['16px', { lineHeight: '22px', fontWeight: '600' }],
+                        'body-lg': ['16px', { lineHeight: '26px', fontWeight: '400' }],
+                        'body-md': ['14px', { lineHeight: '22px', fontWeight: '400' }],
+                        'body-sm': ['13px', { lineHeight: '18px', fontWeight: '400' }],
+                        'label-md': ['13px', { lineHeight: '18px', fontWeight: '500' }],
+                        'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+                        'mono-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+                    },
+                    transitionDuration: {
+                        'state-change': '100ms',
+                        'surface-enter': '200ms',
+                        'surface-exit': '150ms',
+                    },
+                    transitionDelay: {
+                        'state-change': '0ms',
+                        'surface-enter': '0ms',
+                        'surface-exit': '0ms',
+                    },
+                    transitionTimingFunction: {
+                        'state-change': 'ease-out',
+                        'surface-enter': 'cubic-bezier(0, 0, 0.2, 1)',
+                        'surface-exit': 'cubic-bezier(0.4, 0, 1, 1)',
+                    },
+                },
+            },
+        };
+        if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Commissioner:wght,FILL@300..700,0..1&amp;family=Red+Hat+Display:wght@500;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap"
+        rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block"
+        rel="stylesheet">
+    <style>
+        .material-symbols-outlined,
+        .material-symbols-rounded,
+        .material-symbols-sharp,
+        .material-icons {
+            display: inline-block;
+            width: 1em;
+            height: 1em;
+            line-height: 1 !important;
+            box-sizing: content-box;
+            overflow: hidden;
+            white-space: nowrap;
+            direction: ltr;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+
+<body
+    class="bg-[#111318] text-[#F2F4F8] font-body antialiased min-h-[884px] flex flex-col relative overflow-x-hidden selection:bg-[#1A3668] selection:text-[#D1E1FF]"
+    data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- CABECERA MÓVIL OSCURA -->
+    <header
+        class="bg-[#1B1F27] border-b border-[#242A35] px-4 py-2.5 shrink-0 flex items-center justify-between sticky top-0 z-30">
+        <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleDrawer(true)"
+                class="p-1.5 rounded-md hover:bg-[#252B36] text-[#B8C0CC]" aria-label="Abrir historial">
+                <span class="material-symbols-outlined text-[22px]">menu</span>
+            </button>
+            <div class="flex items-center gap-1.5">
+                <div
+                    class="w-6 h-6 rounded bg-[#8AB4FF] flex items-center justify-center text-[#0A255C] font-headline font-bold text-xs">
+                    YT
+                </div>
+                <span class="font-headline text-headline-sm text-[#F2F4F8] font-bold tracking-tight">YT Chat</span>
+            </div>
+        </div>
+
+        <div class="relative">
+            <button type="button" onclick="toggleMobileUserMenu()"
+                class="w-7 h-7 rounded-full bg-[#1A3668] text-[#D1E1FF] font-headline font-bold text-[11px] flex items-center justify-center border border-[#8AB4FF]/40 shadow-xs focus:outline-none"
+                aria-label="Menú de perfil">
+                EP
+            </button>
+
+            <!-- Menú desplegable móvil de usuario -->
+            <div id="mobileUserDropdown"
+                class="hidden absolute right-0 mt-2 w-48 bg-[#252B36] border border-[#323B4B] rounded-lg shadow-2xl py-1 z-50">
+                <div class="px-3 py-1.5 border-b border-[#323B4B]">
+                    <p class="text-xs font-semibold text-[#F2F4F8]">Elena Pons</p>
+                    <p class="text-[10px] text-[#B8C0CC]">elena.lecturas@gmail.com</p>
+                </div>
+                <button type="button" onclick="toggleMobileUserMenu(); alert(&#39;Sesión cerrada.&#39;);"
+                    class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-red-400 hover:bg-[#2E3543] text-left">
+                    <span class="material-symbols-outlined text-[16px]">logout</span>
+                    <span>Cerrar sesión</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- CAJÓN DESPLEGABLE MÓVIL (DRAWER OSCURO) -->
+    <div id="mobileDrawerBackdrop" onclick="toggleDrawer(false)"
+        class="hidden fixed inset-0 bg-black/80 z-40 backdrop-blur-2xs transition-opacity"></div>
+    <aside id="mobileDrawer"
+        class="fixed top-0 bottom-0 left-0 w-[290px] bg-[#1B1F27] z-50 shadow-2xl flex flex-col transform -translate-x-full transition-transform duration-200 ease-out border-r border-[#242A35]">
+        <div class="p-4 border-b border-[#242A35] flex items-center justify-between bg-[#111318]">
+            <div class="flex items-center gap-2">
+                <span class="font-headline font-bold text-[#F2F4F8] text-sm">Conversaciones</span>
+                <span class="text-[11px] font-mono text-slate-500">(3)</span>
+            </div>
+            <button type="button" onclick="toggleDrawer(false)" class="p-1 rounded text-slate-400 hover:text-white"
+                aria-label="Cerrar panel">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+            </button>
+        </div>
+
+        <div class="p-3 border-b border-[#242A35]">
+            <button type="button" onclick="toggleDrawer(false)"
+                class="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-DEFAULT bg-[#8AB4FF] text-[#0A255C] font-label text-label-md font-semibold">
+                <span class="material-symbols-outlined text-[18px]">add</span>
+                <span>Nuevo chat</span>
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-2 space-y-1">
+            <div onclick="toggleDrawer(false)"
+                class="p-2.5 rounded-md bg-[#1A3668] border border-[#8AB4FF]/50 text-[#F2F4F8]">
+                <div class="font-semibold text-[13px] text-[#D1E1FF] line-clamp-1">Recomendaciones de ciencia ficción
+                </div>
+                <div class="text-[11px] text-[#B8C0CC] line-clamp-1">Entre páginas • 24:36</div>
+                <div class="mt-1 flex items-center justify-between text-[10px] font-mono text-[#8AB4FF]">
+                    <span>05:00–12:30</span>
+                    <span>Activo</span>
+                </div>
+            </div>
+            <div onclick="toggleDrawer(false)" class="p-2.5 rounded-md hover:bg-[#252B36] text-[#B8C0CC]">
+                <div class="font-semibold text-[13px] line-clamp-1">Ediciones de La Odisea</div>
+                <div class="text-[11px] text-slate-400 line-clamp-1">Entre páginas • 18:40</div>
+                <div class="mt-1 text-[10px] font-mono text-slate-500">00:00–18:40</div>
+            </div>
+            <div onclick="toggleDrawer(false)" class="p-2.5 rounded-md hover:bg-[#252B36] text-[#B8C0CC]">
+                <div class="font-semibold text-[13px] line-clamp-1">Lecturas para el otoño</div>
+                <div class="text-[11px] text-slate-400 line-clamp-1">Entre páginas • 20:00</div>
+                <div class="mt-1 text-[10px] font-mono text-slate-500">02:15–20:00</div>
+            </div>
+        </div>
+
+        <div
+            class="p-3 border-t border-[#242A35] bg-[#111318] flex items-center justify-between text-xs text-[#B8C0CC]">
+            <span>Elena Pons</span>
+            <button type="button" class="text-red-400 font-medium hover:underline">Cerrar sesión</button>
+        </div>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL APILADO VERTICALMENTE EN MODO OSCURO -->
+    <main class="flex-1 flex flex-col pb-56">
+
+        <!-- 1. ENTRADA DE VÍDEO COMPACTA -->
+        <div class="p-3 bg-[#1B1F27] border-b border-[#242A35] space-y-1.5">
+            <div class="flex items-center justify-between">
+                <label for="mobileUrlInput" class="text-[12px] font-semibold text-[#F2F4F8]">URL de YouTube</label>
+                <span class="text-[10px] text-slate-500">Abre un chat nuevo</span>
+            </div>
+            <div class="flex gap-1.5">
+                <input id="mobileUrlInput" type="url" value="https://youtu.be/entre-paginas-scifi"
+                    class="flex-1 px-2.5 py-1.5 text-xs rounded border border-[#323B4B] bg-[#111318] text-[#F2F4F8]">
+                <button type="button"
+                    class="px-3 py-1.5 rounded bg-[#252B36] border border-[#323B4B] text-[#F2F4F8] text-xs font-semibold shrink-0">
+                    Cargar
+                </button>
+            </div>
+        </div>
+
+        <!-- 2. REPRODUCTOR INTEGRADO 16:9 -->
+        <div class="bg-black relative aspect-video w-full overflow-hidden shrink-0 border-b border-[#323B4B]">
+            <div
+                class="absolute inset-0 bg-gradient-to-t from-black via-slate-950 to-blue-950/70 flex flex-col justify-between p-3">
+                <div class="flex items-center justify-between text-[11px] text-white/90">
+                    <span
+                        class="px-1.5 py-0.5 rounded bg-[#1A3668] text-[#8AB4FF] font-mono text-[10px] font-medium flex items-center gap-1 border border-[#8AB4FF]/30">
+                        <span class="material-symbols-outlined text-[12px]">closed_caption</span>
+                        Subtítulos listos
+                    </span>
+                    <a href="https://youtube.com" target="_blank"
+                        class="text-white/80 flex items-center gap-0.5 text-[10px] hover:underline">
+                        YouTube <span class="material-symbols-outlined text-[12px]">open_in_new</span>
+                    </a>
+                </div>
+
+                <div class="flex items-center justify-center my-auto">
+                    <div
+                        class="w-12 h-12 rounded-full bg-[#111318]/70 border border-[#8AB4FF]/50 flex items-center justify-center text-[#8AB4FF]">
+                        <span class="material-symbols-outlined text-3xl ml-0.5">play_arrow</span>
+                    </div>
+                </div>
+
+                <!-- Barra de progreso con tramo activo -->
+                <div class="space-y-1">
+                    <div class="relative w-full h-1 bg-white/20 rounded-full overflow-hidden">
+                        <div class="absolute left-[20.3%] w-[30.5%] h-full bg-[#8AB4FF]/80"></div>
+                        <div class="absolute left-0 top-0 bottom-0 w-[25.6%] bg-red-500"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-[#B8C0CC] font-mono text-[10px]">
+                        <span>06:18 / 24:36</span>
+                        <span class="text-slate-400 font-sans">1080p</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Metadatos del vídeo -->
+        <div class="p-3 bg-[#1B1F27] border-b border-[#242A35]">
+            <h1 class="font-headline font-semibold text-sm leading-snug text-[#F2F4F8]">
+                Mis recomendaciones de lectura: fantasía, ciencia ficción y clásicos
+            </h1>
+            <div class="flex items-center gap-2 text-xs text-[#B8C0CC] mt-1">
+                <span class="font-medium text-[#F2F4F8]">Entre páginas</span>
+                <span>•</span>
+                <span class="font-mono">24:36</span>
+            </div>
+        </div>
+
+        <!-- 3. BLOQUE «TRAMO PARA LAS PRÓXIMAS PREGUNTAS» -->
+        <div class="p-3 bg-[#252B36] border-b border-[#323B4B] space-y-2.5">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px] text-[#8AB4FF]">tune</span>
+                    <span class="font-title font-semibold text-xs text-[#F2F4F8]">Tramo para las próximas
+                        preguntas</span>
+                </div>
+                <button type="button" class="text-[11px] font-medium text-[#8AB4FF] underline">Todo el vídeo</button>
+            </div>
+
+            <!-- Barra visual de tramo -->
+            <div class="relative h-2 bg-[#111318] rounded-full my-1 border border-[#323B4B]">
+                <div class="absolute left-[20.3%] right-[49.2%] top-0 bottom-0 bg-[#8AB4FF] rounded-full"></div>
+            </div>
+
+            <!-- Entradas táctiles accesibles Inicio / Fin -->
+            <div class="grid grid-cols-3 gap-2 items-center text-xs">
+                <div>
+                    <label class="block text-[10px] font-mono text-[#B8C0CC] mb-0.5">Inicio</label>
+                    <input type="text" value="05:00"
+                        class="w-full py-1 text-center font-mono text-xs rounded border border-[#323B4B] bg-[#111318] text-[#F2F4F8] font-semibold">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-mono text-[#B8C0CC] mb-0.5">Fin</label>
+                    <input type="text" value="12:30"
+                        class="w-full py-1 text-center font-mono text-xs rounded border border-[#323B4B] bg-[#111318] text-[#F2F4F8] font-semibold">
+                </div>
+                <div class="text-right">
+                    <span class="block text-[10px] font-mono text-[#B8C0CC] mb-0.5">Duración</span>
+                    <span
+                        class="inline-block font-mono text-xs text-[#8AB4FF] font-bold bg-[#1A3668] px-2 py-1 rounded border border-[#8AB4FF]/30">07:30</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. PANEL DE CONVERSACIÓN (PREGUNTA, RESPUESTA Y CITAS) -->
+        <div class="p-3 space-y-4">
+
+            <!-- Mensaje de pregunta -->
+            <div class="flex flex-col items-end space-y-1">
+                <span class="text-[10px] font-mono text-slate-500">10:46</span>
+                <div
+                    class="bg-[#1A3668] border border-[#8AB4FF]/40 text-[#F2F4F8] rounded-xl rounded-tr-none px-3.5 py-2.5 text-body-md shadow-2xs max-w-[90%]">
+                    Hazme un resumen de los libros de ciencia ficción que recomienda en este tramo y por qué los
+                    recomienda.
+                </div>
+                <button type="button" onclick="guardarPromptMobilePrompt()"
+                    class="inline-flex items-center gap-1 text-[11px] font-medium text-[#8AB4FF] hover:underline pt-0.5">
+                    <span class="material-symbols-outlined text-[13px]">bookmark_add</span>
+                    <span>Añadir a mis prompts</span>
+                </button>
+            </div>
+
+            <!-- Mensaje de respuesta del asistente -->
+            <div class="flex flex-col items-start space-y-2 max-w-full">
+                <div class="flex items-center gap-1.5 text-xs text-[#B8C0CC]">
+                    <span
+                        class="w-4 h-4 rounded-full bg-[#8AB4FF] text-[#0A255C] font-mono text-[9px] font-bold flex items-center justify-center">IA</span>
+                    <span class="font-semibold text-[#F2F4F8]">YT Chat</span>
+                    <span>•</span>
+                    <span
+                        class="px-1.5 py-0.2 rounded bg-[#252B36] text-[#8AB4FF] font-mono text-[10px] font-semibold border border-[#323B4B]">
+                        05:00–12:30
+                    </span>
+                </div>
+
+                <div class="w-full bg-[#1B1F27] rounded-xl border border-[#242A35] p-3.5 space-y-3 shadow-xs">
+                    <p class="text-body-md font-semibold text-[#F2F4F8]">En el tramo seleccionado recomienda tres
+                        libros:</p>
+                    <ul class="text-body-sm space-y-2 list-disc pl-4 text-[#B8C0CC]">
+                        <li><strong class="text-[#F2F4F8]">La ciudad de las dos lunas:</strong> ambientación y sociedad
+                            entre dos mundos.</li>
+                        <li><strong class="text-[#F2F4F8]">El archivo de las estrellas:</strong> misterio entre viajes
+                            espaciales y recuerdos.</li>
+                        <li><strong class="text-[#F2F4F8]">Después del último sol:</strong> breve y centrado en
+                            personajes.</li>
+                    </ul>
+                    <p class="text-body-sm text-[#B8C0CC]">
+                        Resumen fiel derivado exclusivamente de los subtítulos de este tramo.
+                    </p>
+
+                    <!-- Citas de evidencia temporal -->
+                    <div class="pt-3 border-t border-[#242A35] space-y-2">
+                        <span class="text-[11px] font-mono font-semibold uppercase text-[#B8C0CC] block">
+                            Evidencias en el tramo
+                        </span>
+                        <div class="space-y-1.5 text-xs">
+                            <div class="p-2 rounded bg-[#252B36] border border-[#323B4B] flex items-start gap-2">
+                                <span
+                                    class="font-mono font-semibold text-[#8AB4FF] bg-[#1A3668] px-1 rounded shrink-0">06:18</span>
+                                <p class="italic text-[#F2F4F8] leading-tight">«La ciudad de las dos lunas me gustó por
+                                    su ambientación…»</p>
+                            </div>
+                            <div class="p-2 rounded bg-[#252B36] border border-[#323B4B] flex items-start gap-2">
+                                <span
+                                    class="font-mono font-semibold text-[#8AB4FF] bg-[#1A3668] px-1 rounded shrink-0">09:42</span>
+                                <p class="italic text-[#F2F4F8] leading-tight">«En El archivo de las estrellas, el
+                                    misterio une los viajes…»</p>
+                            </div>
+                            <div class="p-2 rounded bg-[#252B36] border border-[#323B4B] flex items-start gap-2">
+                                <span
+                                    class="font-mono font-semibold text-[#8AB4FF] bg-[#1A3668] px-1 rounded shrink-0">11:08</span>
+                                <p class="italic text-[#F2F4F8] leading-tight">«Después del último sol es breve y se
+                                    centra mucho…»</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- CAMPO FIJO INFERIOR ADAPTADO A MÓVIL CON SELECTOR «MIS PROMPTS» -->
+    <div class="fixed bottom-0 left-0 right-0 bg-[#1B1F27] border-t border-[#242A35] p-3 z-20 shadow-2xl space-y-2">
+        <div class="flex items-center justify-between text-[11px] text-[#B8C0CC] px-1">
+            <div class="flex items-center gap-1.5">
+                <button type="button" onclick="toggleMobilePromptsModal(true)"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#252B36] text-[#8AB4FF] border border-[#323B4B] font-semibold text-[11px]">
+                    <span class="material-symbols-outlined text-[13px]">bookmark_manager</span>
+                    <span>Mis prompts</span>
+                </button>
+                <span class="text-slate-500">•</span>
+                <span>Tramo: <strong class="font-mono text-[#8AB4FF]">05:00–12:30</strong></span>
+            </div>
+        </div>
+
+        <!-- Indicador de prompt móvil si está activo -->
+        <div id="mobilePromptActiveBanner"
+            class="hidden items-center justify-between px-2.5 py-1 rounded bg-[#252B36] border border-[#8AB4FF]/50 text-xs">
+            <span class="text-[#8AB4FF] font-semibold flex items-center gap-1">
+                <span class="material-symbols-outlined text-[14px]">bookmark</span>
+                <span id="mobilePromptName">Vocabulario de inglés</span>
+            </span>
+            <button type="button" onclick="quitarPromptMobile()" class="text-red-400 text-[11px]">Quitar</button>
+        </div>
+
+        <form class="flex items-center gap-2">
+            <input id="mobileQuestionInput" type="text" placeholder="Pregunta sobre el tramo seleccionado…"
+                class="flex-1 px-3 py-2 text-xs rounded-lg border border-[#323B4B] bg-[#111318] text-[#F2F4F8] placeholder:text-slate-500 focus:border-[#8AB4FF]">
+            <button type="submit"
+                class="px-3.5 py-2 rounded-lg bg-[#8AB4FF] text-[#0A255C] text-xs font-semibold shrink-0">
+                Enviar
+            </button>
+        </form>
+    </div>
+
+    <!-- MODAL MÓVIL PARA «MIS PROMPTS» -->
+    <div id="mobilePromptsModal"
+        class="hidden fixed inset-0 bg-black/80 z-50 flex flex-col justify-end p-0 backdrop-blur-2xs">
+        <div class="bg-[#252B36] border-t border-[#323B4B] rounded-t-2xl p-4 space-y-3 max-h-[707px] overflow-y-auto"
+            data-stitch-vh="max-h-[707px]===max-h-[80vh]">
+            <div class="flex items-center justify-between border-b border-[#323B4B] pb-2">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[#8AB4FF]">bookmark_manager</span>
+                    <span class="font-headline font-bold text-sm text-[#F2F4F8]">Mis prompts personales</span>
+                </div>
+                <button type="button" onclick="toggleMobilePromptsModal(false)" class="p-1 text-slate-400">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+
+            <div class="space-y-2" id="mobilePromptsList">
+                <div class="p-3 rounded-lg bg-[#1B1F27] border border-[#323B4B] flex items-center justify-between">
+                    <div onclick="seleccionarPromptMobile(&#39;Vocabulario de inglés&#39;)"
+                        class="flex-1 cursor-pointer">
+                        <div class="font-semibold text-xs text-[#8AB4FF]">Vocabulario de inglés</div>
+                        <p class="text-[11px] text-[#B8C0CC] mt-0.5">Extrae términos con traducción, ejemplo y
+                            timestamp.</p>
+                    </div>
+                    <button type="button" onclick="eliminarPromptMobile(this, &#39;Vocabulario de inglés&#39;)"
+                        class="p-1 text-slate-500 hover:text-red-400" title="Eliminar prompt">
+                        <span class="material-symbols-outlined text-[16px]">delete</span>
+                    </button>
+                </div>
+
+                <div class="p-3 rounded-lg bg-[#1B1F27] border border-[#323B4B] flex items-center justify-between">
+                    <div onclick="seleccionarPromptMobile(&#39;Sacar receta&#39;)" class="flex-1 cursor-pointer">
+                        <div class="font-semibold text-xs text-[#8AB4FF]">Sacar receta</div>
+                        <p class="text-[11px] text-[#B8C0CC] mt-0.5">Organiza ingredientes y pasos con tiempos y
+                            temperaturas.</p>
+                    </div>
+                    <button type="button" onclick="eliminarPromptMobile(this, &#39;Sacar receta&#39;)"
+                        class="p-1 text-slate-500 hover:text-red-400" title="Eliminar prompt">
+                        <span class="material-symbols-outlined text-[16px]">delete</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="pt-2 border-t border-[#323B4B] flex gap-2">
+                <button type="button" onclick="guardarPromptMobilePrompt()"
+                    class="flex-1 py-2 rounded bg-[#252B36] text-[#8AB4FF] text-xs font-semibold border border-[#323B4B]">
+                    + Guardar texto actual
+                </button>
+                <button type="button" onclick="toggleMobilePromptsModal(false)"
+                    class="px-4 py-2 rounded bg-[#111318] text-[#B8C0CC] text-xs font-medium border border-[#323B4B]">
+                    Cerrar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function guardarPromptMobilePrompt() {
+            const nombre = prompt("Introduce un nombre corto para tu prompt (se mostrará en «Mis prompts»):", "Resumen de libros");
+            if (!nombre) return;
+            alert(`Prompt «${nombre}» guardado en tu cuenta.`);
+            seleccionarPromptMobile(nombre);
+        }
+
+        function eliminarPromptMobile(btn, nombre) {
+            if (confirm(`¿Eliminar «${nombre}» de tus prompts guardados?`)) {
+                btn.closest('.rounded-lg').remove();
+            }
+        }
+        function toggleDrawer(open) {
+            const drawer = document.getElementById('mobileDrawer');
+            const backdrop = document.getElementById('mobileDrawerBackdrop');
+            if (open) {
+                drawer.classList.remove('-translate-x-full');
+                backdrop.classList.remove('hidden');
+            } else {
+                drawer.classList.add('-translate-x-full');
+                backdrop.classList.add('hidden');
+            }
+        }
+
+        function toggleMobilePromptsModal(open) {
+            document.getElementById('mobilePromptsModal').classList.toggle('hidden', !open);
+        }
+
+        function seleccionarPromptMobile(nombre) {
+            toggleMobilePromptsModal(false);
+            const banner = document.getElementById('mobilePromptActiveBanner');
+            const input = document.getElementById('mobileQuestionInput');
+            banner.classList.remove('hidden');
+            banner.classList.add('flex');
+            document.getElementById('mobilePromptName').textContent = nombre;
+            input.placeholder = "Indicación adicional (opcional)…";
+        }
+
+        function toggleMobileUserMenu() {
+            const menu = document.getElementById('mobileUserDropdown');
+            menu.classList.toggle('hidden');
+        }
+
+        document.addEventListener('click', function (e) {
+            const menu = document.getElementById('mobileUserDropdown');
+            const avatarBtn = e.target.closest('button[aria-label="Menú de perfil"]');
+            if (menu && !menu.contains(e.target) && !avatarBtn) {
+                menu.classList.add('hidden');
+            }
+        });
+    </script>
+
+
+</body>
+
+</html>

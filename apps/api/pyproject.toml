@@ -1,0 +1,24 @@
+[project]
+name = "yt-chat-api"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "alembic>=1.14,<2",
+    "boto3>=1.36,<2",
+    "fastapi>=0.115,<1",
+    "google-auth[requests]>=2.38,<3",
+    "httpx>=0.28,<1",
+    "mangum>=0.19,<1",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic-settings>=2.8,<3",
+    "sqlalchemy>=2.0,<3",
+    "uvicorn>=0.34,<1",
+    "yt-dlp[default]",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

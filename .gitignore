@@ -1,0 +1,12 @@
+/docs/architecture/diagrams/backups/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.local
+.venv/
+__pycache__/
+.pytest_cache/
+.aws-sam/
+samconfig.toml

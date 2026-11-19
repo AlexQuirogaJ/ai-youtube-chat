@@ -1,0 +1,85 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: YT Chat HTTP API
+
+Parameters:
+  WebOrigin:
+    Type: String
+    AllowedPattern: "https://[^/]+"
+  GoogleClientId:
+    Type: String
+  GoogleAllowedSubjects:
+    Type: String
+    Description: JSON array of allowed Google subjects for the private demo
+    AllowedPattern: '\[\s*"[^"]+"(\s*,\s*"[^"]+")*\s*\]'
+  DatabaseSecretArn:
+    Type: String
+  OpenRouterSecretArn:
+    Type: String
+  OpenRouterModel:
+    Type: String
+  ModelContextWindow:
+    Type: Number
+    MinValue: 25200
+  SubnetIds:
+    Type: CommaDelimitedList
+    Default: ""
+  SecurityGroupIds:
+    Type: CommaDelimitedList
+    Default: ""
+
+Conditions:
+  UseVpc: !Not [!Equals [!Join ["", !Ref SubnetIds], ""]]
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: "$default"
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+  Backend:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Timeout: 29
+      MemorySize: 1024
+      Architectures: [x86_64]
+      VpcConfig: !If
+        - UseVpc
+        - SubnetIds: !Ref SubnetIds
+          SecurityGroupIds: !Ref SecurityGroupIds
+        - !Ref AWS::NoValue
+      Environment:
+        Variables:
+          WEB_ORIGIN: !Ref WebOrigin
+          GOOGLE_CLIENT_ID: !Ref GoogleClientId
+          GOOGLE_ALLOWED_SUBJECTS: !Ref GoogleAllowedSubjects
+          DB_SECRET_ARN: !Ref DatabaseSecretArn
+          OPENROUTER_SECRET_ARN: !Ref OpenRouterSecretArn
+          OPENROUTER_MODEL: !Ref OpenRouterModel
+          MODEL_CONTEXT_WINDOW: !Ref ModelContextWindow
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource:
+                - !Ref DatabaseSecretArn
+                - !Ref OpenRouterSecretArn
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/{proxy+}
+            Method: ANY
+            PayloadFormatVersion: "2.0"
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: .
+      DockerTag: v1
+
+Outputs:
+  ApiDomain:
+    Value: !Sub "${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
