@@ -6,6 +6,10 @@
 
 [Comandos para ejecutar YT Chat en local](../README.md#ejecutar-en-local).
 
+[Guía paso a paso para desplegar YT Chat en AWS](guides/aws-deployment.md).
+
+[Guía paso a paso para desplegar YT Chat desde la consola de AWS](guides/aws-console-deployment.md).
+
 1. [Especificación del producto](planning/APP_SPEC.md): objetivo, alcance y decisiones abiertas.
 2. [Pantalla de vídeo y chat](planning/pages/video-chat.md): distribución, acciones y estados.
 3. [Reglas de transcripciones](planning/features/transcript-ingestion.md) y [respuestas fundamentadas](planning/features/grounded-chat.md).
@@ -34,6 +38,8 @@ docs/
 │   └── diagrams/
 │       └── yt-chat-architecture.tldraw
 ├── guides/
+│   ├── aws-console-deployment.md
+│   ├── aws-deployment.md
 │   ├── google-sign-in-local.md
 │   └── postgresql-connection.md
 └── planning/
