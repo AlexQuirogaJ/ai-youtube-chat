@@ -1,6 +1,6 @@
 # Pantalla de vídeo y chat
 
-**Estado:** primera interfaz React implementada en [`apps/web`](../../../apps/web/README.md), ruta `/`, basada en `ui/desktop.html` y `ui/mobile.html`. Interacciones locales con datos de ejemplo; backend, login y generación real pendientes. Revisión visual en navegador pendiente.
+**Estado:** primera interfaz React implementada en [`apps/web`](../../../apps/web/README.md), ruta `/`, basada en `ui/desktop.html` y `ui/mobile.html`. Interacciones conectadas a FastAPI, con sesión de Google y respuestas mediante OpenRouter. Queda pendiente la validación con una cuenta real y en el entorno desplegado.
 
 ## Distribución
 

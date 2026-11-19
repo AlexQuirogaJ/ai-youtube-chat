@@ -1,6 +1,6 @@
 # Preparación de transcripciones
 
-**Estado:** yt-dlp acordado; integración todavía sin implementar ni probar desde AWS. Convierte la URL de un vídeo en subtítulos temporizados consultables.
+**Estado:** la API usa yt-dlp para convertir la URL de un vídeo en subtítulos temporizados consultables. Queda pendiente verificar el flujo desde AWS.
 
 ## Flujo
 
@@ -14,7 +14,7 @@
 | Tema | Comportamiento |
 | --- | --- |
 | Identidad | Asociar la fuente al vídeo y a una versión/pista; no confiar en transcripciones enviadas por el navegador |
-| Pistas | Se propone preferir subtítulos manuales y recurrir a automáticos disponibles; idioma y elección entre varias pistas por decidir |
+| Pistas | Preferir la pista manual del idioma original, luego una pista en inglés y, en su defecto, otra disponible. El selector del chat permite cambiar entre las pistas manuales y automáticas de origen |
 | Tiempos | Conservar marcas y duración para el [selector de contexto](context-range.md); sin temporización fiable no habilitar este flujo |
 | Fallos | Distinguir URL inválida, vídeo inaccesible, subtítulos ausentes y fallo temporal cuando se conozca la causa; reintentos limitados |
 | Alcance | Rechazar playlists y entradas ajenas a YouTube; no ejecutar URLs como comandos de shell ni aceptar argumentos arbitrarios de yt-dlp |

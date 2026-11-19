@@ -1,6 +1,6 @@
 # Especificación del producto
 
-**Estado:** la interfaz React funciona con datos locales de ejemplo. El [backend FastAPI](../../apps/api/README.md) y su migración inicial están implementados. Quedan la conexión de React, la validación con proveedores reales y el despliegue.
+**Estado:** React está conectado al [backend FastAPI](../../apps/api/README.md) y a la sesión de Google. Quedan la validación con proveedores reales y el despliegue.
 
 ## Objetivo
 

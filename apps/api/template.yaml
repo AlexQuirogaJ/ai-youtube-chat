@@ -18,9 +18,12 @@ Parameters:
     Type: String
   OpenRouterModel:
     Type: String
+  OpenRouterProvider:
+    Type: String
+    Default: ""
   ModelContextWindow:
     Type: Number
-    MinValue: 25200
+    MinValue: 153500
   SubnetIds:
     Type: CommaDelimitedList
     Default: ""
@@ -59,6 +62,7 @@ Resources:
           DB_SECRET_ARN: !Ref DatabaseSecretArn
           OPENROUTER_SECRET_ARN: !Ref OpenRouterSecretArn
           OPENROUTER_MODEL: !Ref OpenRouterModel
+          OPENROUTER_PROVIDER: !Ref OpenRouterProvider
           MODEL_CONTEXT_WINDOW: !Ref ModelContextWindow
       Policies:
         - Statement:

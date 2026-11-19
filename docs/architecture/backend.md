@@ -7,7 +7,7 @@
 React pide `fetch('/api/chats')` en ambos entornos. El navegador usa el dominio y el puerto desde los que se cargó la página.
 
 ```text
-Local   Navegador → Vite :5173 → Uvicorn :8000 → FastAPI → PostgreSQL local
+Local   Navegador → Vite :5173 → Uvicorn :8001 → FastAPI → PostgreSQL local
 AWS     Navegador → CloudFront → API Gateway → Lambda con FastAPI → PostgreSQL
 ```
 

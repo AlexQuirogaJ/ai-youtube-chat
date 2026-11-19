@@ -1,6 +1,6 @@
 # Arquitectura
 
-**Estado:** frontend React local en [`apps/web`](../../apps/web/README.md), con datos de ejemplo. Backend e infraestructura sin implementar. Destino acordado: frontend en S3 y FastAPI en Lambda; yt-dlp para subtítulos y base de datos SQL para persistencia. Los componentes adicionales son propuestas.
+**Estado:** frontend [React](../../apps/web/README.md) conectado a [FastAPI](../../apps/api/README.md) con sesión de Google y PostgreSQL en local. El despliegue en AWS está pendiente. Destino acordado: frontend en S3 y FastAPI en Lambda; yt-dlp para subtítulos y base de datos SQL para persistencia. Los componentes adicionales son propuestas.
 
 ## Vistas
 

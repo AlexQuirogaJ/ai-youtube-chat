@@ -1,8 +1,12 @@
+import asyncio
+import json
 import os
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -11,19 +15,24 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.config import settings
+from app import generation, transcripts
+from app.config import Settings, settings
 from app.db import engine
+from app.errors import error
 from app.generation import ModelFailure, ModelReply, verified_citations
 from app.lambda_handler import handler
 from app.main import app
 from app.routes import auth, chats, turns
-from app.transcripts import choose_track, normalize, video_id
+from app.transcripts import normalize, subtitle_tracks, video_id
 
 ORIGIN = "http://localhost:5173"
 VIDEO = "abcdefghijk"
+CHANNEL_ID = "UC" + "a" * 22
+CHANNEL_CONTEXT = {"channel_name": "Canal de prueba", "channel_description": "Divulgación científica"}
 SOURCE = {
     "video_id": VIDEO, "title": "Vídeo de prueba", "duration": 20, "language": "es",
     "kind": "manual", "version": "a" * 64,
+    **CHANNEL_CONTEXT,
     "segments": [
         {"id": 1, "start": 0, "end": 5, "text": "Contenido permitido"},
         {"id": 2, "start": 4, "end": 8, "text": "Solapa el límite"},
@@ -40,14 +49,126 @@ def test_transcript_input_and_normalization():
         assert failure.value.detail["code"] == "invalid_video_url"
     track_url = "https://www.youtube.com/api/timedtext?lang=es"
     metadata = {"subtitles": {"es": [{"ext": "json3", "url": track_url}]}}
-    assert choose_track(metadata, ("es",)) == ("es", "manual", track_url)
+    assert subtitle_tracks(metadata)[("es", "manual")]["url"] == track_url
     event = {"tStartMs": 1000, "dDurationMs": 500, "segs": [{"utf8": " hola\n mundo "}]}
     assert normalize({"events": [event, event]}, 2) == [{"id": 1, "start": 1, "end": 1.5, "text": "hola mundo"}]
 
 
+def test_subtitle_priority_and_automatic_aliases():
+    def track(language, suffix=""):
+        return [{"ext": "json3", "url": f"https://www.youtube.com/api/timedtext?lang={language}{suffix}"}]
+
+    metadata = {
+        "subtitles": {"en-eEY6OEpapPo": track("en"), "pt-BR": track("pt-BR"), "ja": track("ja")},
+        "automatic_captions": {
+            "ja": track("ja", "&kind=asr"), "ja-orig": track("ja", "&kind=asr"),
+            "en": track("ja", "&tlang=en"), "ru": track("ru", "&kind=asr"),
+        },
+    }
+    assert list(subtitle_tracks(metadata)) == [
+        ("ja", "manual"), ("en-eEY6OEpapPo", "manual"), ("ja", "automatic"), ("pt-BR", "manual"), ("ru", "automatic"),
+    ]
+    metadata["formats"] = [{"language": "pt", "language_preference": 10}]
+    assert next(iter(subtitle_tracks(metadata))) == ("pt-BR", "manual")
+    del metadata["subtitles"]["pt-BR"]
+    assert next(iter(subtitle_tracks(metadata))) == ("en-eEY6OEpapPo", "manual")
+    del metadata["subtitles"]["en-eEY6OEpapPo"]
+    metadata["automatic_captions"]["en"] = track("en", "&kind=asr")
+    assert next(iter(subtitle_tracks(metadata))) == ("en", "automatic")
+    assert list(subtitle_tracks({"subtitles": {"ru": track("ru")}})) == [("ru", "manual")]
+
+
 def test_model_citations_must_match_evidence():
     with pytest.raises(ModelFailure):
-        verified_citations(ModelReply(answer="Respuesta", citations=[2], insufficient_evidence=False), SOURCE["segments"][:1])
+        verified_citations(ModelReply(answer="Respuesta [2]", citations=[2], insufficient_evidence=False), SOURCE["segments"][:1])
+
+
+@pytest.mark.parametrize(("answer", "citations"), [
+    ("Respuesta", [1]),
+    ("Respuesta [1]", [1, 2]),
+    ("Respuesta [1, 2]", [1]),
+    ("Respuesta [1,2]", [1, 2]),
+    ("Respuesta [ 1 ]", [1]),
+    ("Respuesta [01]", [1]),
+])
+def test_model_citations_must_use_the_inline_format(answer, citations):
+    reply = ModelReply(answer=answer, citations=citations, insufficient_evidence=False)
+    with pytest.raises(ModelFailure, match="invalid_model_citations"):
+        verified_citations(reply, SOURCE["segments"])
+
+
+def test_model_citations_accept_grouped_and_repeated_ids():
+    reply = ModelReply(answer="Respuesta [1, 2]. Otra afirmación [1].", citations=[1, 2], insufficient_evidence=False)
+    assert verified_citations(reply, SOURCE["segments"]) == SOURCE["segments"][:2]
+
+
+def test_model_citations_accept_insufficient_evidence_without_citations():
+    reply = ModelReply(answer="El tramo no menciona ese tema.", citations=[], insufficient_evidence=True)
+    assert verified_citations(reply, SOURCE["segments"]) == []
+
+
+@pytest.mark.parametrize("channel_available", [True, False])
+def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypatch, channel_available):
+    def metadata(url, timeout, *options):
+        if url.endswith("/about"):
+            assert url == f"https://www.youtube.com/channel/{CHANNEL_ID}/about"
+            assert 0 < timeout <= 3
+            if not channel_available:
+                raise subprocess.TimeoutExpired("yt-dlp", timeout)
+            return {"channel_id": CHANNEL_ID, "description": CHANNEL_CONTEXT["channel_description"]}
+        return {"formats": [], "video": {
+            "id": VIDEO, "title": SOURCE["title"], "duration": 20, "channel_id": CHANNEL_ID,
+            "channel": CHANNEL_CONTEXT["channel_name"], "description": "Descripción del vídeo",
+            "subtitles": {"es": [{"ext": "json3", "url": "https://www.youtube.com/api/timedtext?lang=es"}]},
+        }}
+
+    async def download(*_):
+        return json.dumps({"events": [{"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "Hola"}]}]})
+
+    monkeypatch.setattr(transcripts, "settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr(transcripts, "yt_dlp_metadata", metadata)
+    monkeypatch.setattr(transcripts, "download_track", download)
+    source = transcripts.load_transcript(VIDEO)
+    assert source["channel_name"] == CHANNEL_CONTEXT["channel_name"]
+    expected = CHANNEL_CONTEXT["channel_description"] if channel_available else None
+    assert source.get("channel_description") == expected
+
+
+def test_generation_instructions_respect_the_selected_knowledge_mode():
+    evidence = SOURCE["segments"][:1]
+    history = [{"answer": "Conocimiento externo de una respuesta anterior"}]
+    metadata = {"title": SOURCE["title"]}
+    video_only = generation.build_messages(evidence, history, "Pregunta", None, video_metadata=metadata)
+    external = generation.build_messages(
+        evidence, history, "Pregunta", None, video_metadata=metadata, allow_external_knowledge=True,
+    )
+    assert video_only[1] == external[1]
+    assert json.loads(video_only[1]["content"])["video_metadata"] == metadata
+    assert "exclusivamente los segmentos de evidencia" in video_only[0]["content"]
+    assert "Usa el historial solo para interpretar seguimientos" in video_only[0]["content"]
+    assert "«Conocimiento externo»" in external[0]["content"]
+    assert all("answer en Markdown" in messages[0]["content"] for messages in (video_only, external))
+
+
+@pytest.mark.parametrize("provider", ["", "google-ai-studio"])
+def test_generation_provider_routing(monkeypatch, provider):
+    config = Settings(_env_file=None, openrouter_provider=provider)
+    monkeypatch.setattr(generation, "settings", lambda: config)
+    reply = ModelReply(answer="Respuesta", citations=[1], insufficient_evidence=False)
+
+    def complete(request):
+        payload = json.loads(request.content)
+        assert payload["provider"] == {
+            "require_parameters": True, "allow_fallbacks": not provider, "data_collection": "deny",
+            **({"only": [provider]} if provider else {}),
+        }
+        return httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop", "message": {"content": reply.model_dump_json()},
+        }]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(complete))
+    monkeypatch.setattr(generation.httpx, "AsyncClient", lambda: client)
+    assert generation.generate([], "test-key") == reply
 
 
 def test_health_via_http_and_mangum():
@@ -61,12 +182,18 @@ def test_health_via_http_and_mangum():
         "requestContext": {"http": {"method": "GET", "path": "/api/health", "sourceIp": "127.0.0.1"}},
         "isBase64Encoded": False,
     }
-    result = handler(event, None)
+    loop = asyncio.new_event_loop()
+    try:
+        asyncio.set_event_loop(loop)
+        result = handler(event, None)
+    finally:
+        asyncio.set_event_loop(None)
+        loop.close()
     assert result["statusCode"] == 200
     assert result["headers"]["cache-control"] == "no-store"
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def postgres():
     test_url = os.getenv("YTCHAT_TEST_DATABASE_URL")
     if not test_url:
@@ -80,7 +207,8 @@ def postgres():
         for key, value in {
             "DATABASE_URL": test_db.render_as_string(hide_password=False), "GOOGLE_CLIENT_ID": "test-client",
             "WEB_ORIGIN": ORIGIN, "OPENROUTER_API_KEY": "test-key", "OPENROUTER_MODEL": "test/model",
-            "MODEL_CONTEXT_WINDOW": "30000", "DAILY_USER_REQUESTS": "2", "DAILY_GLOBAL_REQUESTS": "2",
+            "MODEL_CONTEXT_WINDOW": "153500", "MAX_CONTEXT_TOKENS": "150000", "MAX_OUTPUT_TOKENS": "3500",
+            "DAILY_USER_REQUESTS": "2", "DAILY_GLOBAL_REQUESTS": "2",
         }.items():
             patch.setenv(key, value)
         for key in ("DB_SECRET_ARN", "OPENROUTER_SECRET_ARN"):
@@ -105,6 +233,7 @@ def login_client(monkeypatch, subject):
     client = TestClient(app, headers={"Origin": ORIGIN})
     challenge = client.post("/api/auth/google/challenge")
     assert challenge.status_code == 200
+    assert challenge.json()["client_id"] == "test-client"
     nonce = challenge.json()["nonce"]
     old_attempt = client.cookies.get(auth.ATTEMPT_COOKIE)
     monkeypatch.setattr(auth, "verify_google", lambda *_: {"sub": subject, "nonce": nonce, "name": "Nombre"})
@@ -153,7 +282,7 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
         if len(calls) == 1:
             entered.set()
             assert release.wait(5)
-        return ModelReply(answer="Respuesta", citations=[1], insufficient_evidence=False)
+        return ModelReply(answer="Respuesta [1]", citations=[1], insufficient_evidence=False)
 
     monkeypatch.setattr(turns, "generate", fake_generator)
     body = {"operation_id": str(uuid4()), "prompt_id": prompt["id"], "context_version": version}
@@ -172,8 +301,11 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
         release.set()
     assert result.status_code == 201, result.text
     assert result.json()["citations"] == SOURCE["segments"][:1]
+    assert json.loads(calls[0][1]["content"])["video_metadata"] == {"title": SOURCE["title"], **CHANNEL_CONTEXT}
     assert "Solapa el límite" not in calls[0][1]["content"]
     assert first.post(f"{base}/turns", json=body).status_code == 200
+    assert first.post(f"{base}/turns", json={**body, "allow_external_knowledge": False}).status_code == 200
+    assert first.post(f"{base}/turns", json={**body, "allow_external_knowledge": True}).status_code == 409
     assert first.post(f"{base}/turns", json={**body, "question": "Otro"}).status_code == 409
 
     def another_turn(client, chat_id, context_version):
@@ -197,3 +329,87 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     old_session = first.cookies.get(auth.SESSION_COOKIE)
     assert first.post("/api/auth/logout").status_code == 204
     assert first.get("/api/auth/me", headers={"Cookie": f"{auth.SESSION_COOKIE}={old_session}"}).status_code == 401
+
+
+def test_switching_subtitles_preserves_range_and_previous_turn_source(postgres, monkeypatch):
+    selection = {"language": "ja", "kind": "automatic"}
+    available = [
+        {"language": "es", "kind": "manual", "locale": "es", "name": "Spanish"},
+        {**selection, "locale": "ja", "name": "Japanese"},
+    ]
+    japanese = [{"id": 1, "start": 0, "end": 5, "text": "日本語の字幕"}]
+    alternate = {**SOURCE, **selection, "version": "b" * 64, "segments": japanese}
+
+    def load(identifier, requested=None):
+        assert identifier == VIDEO
+        if requested is None:
+            return {**SOURCE, "subtitle_tracks": available}
+        if requested == ("ja", "automatic"):
+            return {**alternate, "subtitle_tracks": available}
+        raise error(422, "subtitle_track_unavailable")
+
+    monkeypatch.setattr(chats, "load_transcript", load)
+    monkeypatch.setattr(chats, "list_subtitle_tracks", lambda _: available)
+    monkeypatch.setattr(turns, "generate", lambda *_: ModelReply(
+        answer="Respuesta [1]", citations=[1], insufficient_evidence=False,
+    ))
+    client = login_client(monkeypatch, "first")
+    other = login_client(monkeypatch, "second")
+    created = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"}).json()
+    assert created["subtitle_tracks"] == available
+    path = f"/api/chats/{created['id']}"
+    assert client.get(f"{path}/subtitles").json() == available
+    assert other.get(f"{path}/subtitles").status_code == 404
+    assert other.patch(f"{path}/subtitles", json=selection).status_code == 404
+    assert other.post(f"{path}/subtitles/refresh").status_code == 404
+
+    initial = client.patch(f"{path}/range", json={"start": 0, "end": 5}).json()
+    first = {"operation_id": str(uuid4()), "question": "Pregunta", "context_version": initial["context_version"]}
+    assert client.post(f"{path}/turns", json=first).json()["citations"] == SOURCE["segments"][:1]
+    before_failure = client.get(path).json()
+    assert client.patch(f"{path}/subtitles", json={**selection, "language": "ru"}).status_code == 422
+    assert client.get(path).json() == before_failure
+
+    response = client.patch(f"{path}/subtitles", json=selection)
+    assert response.status_code == 200, response.text
+    switched = response.json()
+    assert switched["range"] == initial["range"]
+    assert switched["language"] == "ja" and switched["subtitle_kind"] == "automatic"
+    assert switched["context_version"] == initial["context_version"] + 1
+    assert client.patch(f"{path}/subtitles", json=selection).json()["context_version"] == switched["context_version"]
+    assert client.get(f"{path}/transcript").json()["segments"] == japanese
+    assert client.get(path).json()["source_version"] == alternate["version"]
+
+    next_turn = {**first, "operation_id": str(uuid4())}
+    assert client.post(f"{path}/turns", json=next_turn).json()["detail"]["code"] == "context_changed"
+    next_turn["context_version"] = switched["context_version"]
+    assert client.post(f"{path}/turns", json=next_turn).json()["citations"] == japanese
+    history = client.get(f"{path}/turns").json()["items"]
+    assert [(item["language"], item["source_version"]) for item in history] == [
+        ("ja", alternate["version"]), ("es", SOURCE["version"]),
+    ]
+    assert client.get(f"{path}/operations/{first['operation_id']}").json()["source_version"] == SOURCE["version"]
+    assert client.post(f"{path}/turns", json=first).json()["source_version"] == SOURCE["version"]
+
+    refresh_path = f"{path}/subtitles/refresh"
+    same = client.post(refresh_path)
+    assert same.status_code == 200, same.text
+    assert same.json()["context_version"] == switched["context_version"]
+    assert same.json()["subtitle_tracks"] == available
+
+    updated_segments = [{**japanese[0], "text": "Actualizado en YouTube"}]
+    alternate.update(version="c" * 64, segments=updated_segments)
+    refreshed = client.post(refresh_path)
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["language"] == "ja"
+    assert refreshed.json()["range"] == initial["range"]
+    assert refreshed.json()["context_version"] == switched["context_version"] + 1
+    assert client.get(f"{path}/transcript").json()["segments"] == updated_segments
+    assert client.get(f"{path}/turns").json()["items"] == history
+
+    def unavailable(*_):
+        raise error(422, "subtitle_track_unavailable")
+
+    monkeypatch.setattr(chats, "load_transcript", unavailable)
+    assert client.post(refresh_path).status_code == 422
+    assert client.get(f"{path}/transcript").json()["segments"] == updated_segments

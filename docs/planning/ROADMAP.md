@@ -1,6 +1,6 @@
 # Roadmap
 
-**Base actual:** React funciona con datos locales de ejemplo. El [backend FastAPI](../../apps/api/README.md) usa PostgreSQL y cuenta con una plantilla SAM para una Lambda. Las pruebas locales verifican persistencia y concurrencia con Google, YouTube y OpenRouter simulados.
+**Base actual:** React usa la API para la sesión de Google, subtítulos, respuestas e historial. El [backend FastAPI](../../apps/api/README.md) usa PostgreSQL y cuenta con una plantilla SAM para una Lambda. Las pruebas locales verifican persistencia y concurrencia con Google, YouTube y OpenRouter simulados.
 
 ## Secuencia propuesta
 
@@ -16,7 +16,7 @@
 | 6. Preparar entrega operable | Configuración, despliegue reproducible y diagnóstico | 5, 5b y 5c | Recorrido completo en AWS, pruebas de recuperación y guías basadas en comandos reales |
 | 7. Revisar protección de datos para la apertura pública | Evaluación del tratamiento de cuentas, chats, cookies y proveedores con usuarios reales | 6 | Revisión completada antes de habilitar el registro público o abrir el uso a terceros con sus datos reales |
 
-Pasos 1–5: prioridad alta propuesta. Pasos 5b y 5c: capacidades pendientes de implementar. El paso 6 habilita una demo privada en AWS con datos de prueba. El paso 7 queda como última tarea antes de una apertura pública con datos reales. No hay fechas comprometidas. La exploración visual puede avanzar con estas especificaciones sin bloquear la investigación de la fuente.
+Pasos 1–5: prioridad alta propuesta. Pasos 5b y 5c: capacidades integradas localmente y pendientes de validar en el entorno desplegado. El paso 6 habilita una demo privada en AWS con datos de prueba. El paso 7 queda como última tarea antes de una apertura pública con datos reales. No hay fechas comprometidas. La exploración visual puede avanzar con estas especificaciones sin bloquear la investigación de la fuente.
 
 ## Evidencia pendiente
 

@@ -2,6 +2,36 @@ export function formatTime(seconds) {
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
 }
 
+function subtitleTimestamp(seconds) {
+  const milliseconds = Math.round(seconds * 1000);
+  const hours = Math.floor(milliseconds / 3600000);
+  const time = formatTime(Math.floor(milliseconds / 1000) % 3600);
+  return `${String(hours).padStart(2, '0')}:${time},${String(milliseconds % 1000).padStart(3, '0')}`;
+}
+
+const paragraphPauseSeconds = 3;
+
+export function formatTranscript(segments, withTimestamps) {
+  const blocks = [];
+  let previousTextEnd = 0;
+  for (const { start, end, text } of segments) {
+    const cleaned = text.replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    if (withTimestamps) {
+      blocks.push(`${blocks.length + 1}\n${subtitleTimestamp(start)} --> ${subtitleTimestamp(end)}\n${cleaned}\n\n`);
+      continue;
+    }
+    const previousText = blocks.at(-1);
+    if (previousText) {
+      const paragraphBreak = previousText.endsWith('.') && start >= previousTextEnd + paragraphPauseSeconds;
+      blocks.push(paragraphBreak ? '\n\n' : ' ');
+    }
+    blocks.push(cleaned);
+    previousTextEnd = Math.max(previousTextEnd, end);
+  }
+  return blocks.join('');
+}
+
 export function parseTime(value) {
   if (!/^\d{1,3}:[0-5]\d$/.test(value)) return null;
   const [minutes, seconds] = value.split(':').map(Number);
@@ -19,4 +49,23 @@ export function youtubeId(value) {
     }
     return /^[a-zA-Z0-9_-]{11}$/.test(id || '') ? id : null;
   } catch { return null; }
+}
+
+const subtitleLanguages = new Intl.DisplayNames('es', { type: 'language', fallback: 'none' });
+
+export function subtitleLanguageCode(language, kind) {
+  return kind === 'automatic' ? language.replace(/-orig$/, '') : language;
+}
+
+export function subtitleTrackLabel(language, kind) {
+  const code = subtitleLanguageCode(language, kind);
+  let name = code;
+  try {
+    name = subtitleLanguages.of(code) ?? code;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    const primary = code.match(/^[a-z]{2,3}(?=[-_])/i)?.[0];
+    if (primary) name = subtitleLanguages.of(primary) ?? primary;
+  }
+  return `${name[0].toLocaleUpperCase('es')}${name.slice(1)} · ${kind === 'manual' ? 'Manual' : 'Automática'}`;
 }

@@ -1,8 +1,10 @@
 # Documentación de YT Chat
 
-**Estado actual:** React usa datos de ejemplo y almacenamiento del navegador. El [backend FastAPI](../apps/api/README.md) implementa sesión de Google, persistencia PostgreSQL y adaptadores de subtítulos y generación. Las pruebas de integración locales usan proveedores simulados. El despliegue y la conexión del frontend siguen pendientes.
+**Estado actual:** React usa el [backend FastAPI](../apps/api/README.md) para iniciar sesión con Google, guardar el historial en PostgreSQL y generar respuestas con subtítulos. Las pruebas de integración locales usan proveedores simulados. El despliegue sigue pendiente.
 
 ## Por dónde empezar
+
+[Comandos para ejecutar YT Chat en local](../README.md#ejecutar-en-local).
 
 1. [Especificación del producto](planning/APP_SPEC.md): objetivo, alcance y decisiones abiertas.
 2. [Pantalla de vídeo y chat](planning/pages/video-chat.md): distribución, acciones y estados.
@@ -11,7 +13,7 @@
 5. [Arquitectura propuesta](architecture/overview.md): responsabilidades y recorrido de datos.
 6. [Roadmap](planning/ROADMAP.md): orden de trabajo y criterios de cierre.
 7. [Inicio de sesión con Google en local](guides/google-sign-in-local.md): registro del cliente OAuth y comprobaciones previstas para la integración.
-8. [Conexión de FastAPI a PostgreSQL](guides/postgresql-connection.md). Variables de entorno, resolución del host y credenciales en local y AWS.
+8. [PostgreSQL con Docker Compose y migraciones con Alembic](guides/postgresql-connection.md). Puertos, volumen de datos y significado de `DATABASE_URL`.
 9. [Backend en local y AWS](architecture/backend.md) y [enrutamiento con API Gateway](architecture/aws-deployment.md#enrutamiento-http-en-aws).
 10. [OpenRouter y presupuesto de generación](planning/features/llm-provider.md).
 11. [Cómo funciona el inicio de sesión con Google](architecture/google-authentication.md). Flujo explicado paso a paso con diagramas Mermaid.

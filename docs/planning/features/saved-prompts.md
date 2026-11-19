@@ -29,7 +29,7 @@ Un prompt personal es una instrucción del usuario y no amplía las fuentes perm
 - **Vocabulario de inglés:** «Extrae vocabulario y expresiones en inglés presentes en los subtítulos del tramo seleccionado. Para cada elemento, muestra traducción al español, un ejemplo tomado del vídeo y una referencia temporal. No inventes ejemplos ni completes palabras que la fuente no permita identificar». Complemento opcional: «Prioriza phrasal verbs».
 - **Sacar receta:** «Organiza la receta explicada en el tramo seleccionado en ingredientes y pasos. Conserva cantidades, tiempos y temperaturas cuando se mencionen; si faltan, indica “No se especifica”. Añade referencias temporales y no completes datos con conocimiento externo». Puede enviarse sin complemento.
 
-Son ejemplos de contenido personal, no una biblioteca pública ni prompts creados automáticamente para todas las cuentas. La elección del idioma de subtítulos sigue pendiente; no se promete vocabulario inglés si la fuente disponible no lo contiene.
+Son ejemplos de contenido personal, no una biblioteca pública ni prompts creados automáticamente para todas las cuentas. Para extraer vocabulario en inglés, selecciona una pista con subtítulos en inglés cuando esté disponible.
 
 ## Aceptación
 

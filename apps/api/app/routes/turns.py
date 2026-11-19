@@ -7,12 +7,13 @@ from fastapi import APIRouter, Response
 from pydantic import Field, model_validator
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import defer
 
 from ..config import settings
 from ..db import db_session
 from ..errors import error
 from ..generation import ModelFailure, build_messages, generate, input_token_bound, provider_key, verified_citations
-from ..models import DailyQuota, Operation, Turn
+from ..models import DailyQuota, Operation, Source, Turn
 from .auth import CurrentAccount
 from .chats import Body, PageLimit, PageOffset, ensure_idle, expire_pending, owned_chat, owned_prompt, page
 
@@ -24,6 +25,7 @@ class TurnInput(Body):
     question: str | None = Field(default=None, max_length=8_000)
     prompt_id: UUID | None = None
     context_version: int = Field(ge=1)
+    allow_external_knowledge: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def require_input(self):
@@ -56,6 +58,7 @@ def show_turn(turn, source):
         "id": turn.id, "operation_id": turn.operation_id, "question": turn.question,
         "prompt": turn.prompt_snapshot, "answer": turn.answer, "citations": turn.citations,
         "source_version": source.version, "video_id": source.video_id,
+        "language": source.language, "subtitle_kind": source.kind,
         "range": {"start": turn.range_start, "end": turn.range_end},
         "context_version": turn.context_version, "status": turn.status, "error": turn.error,
         "insufficient_evidence": turn.insufficient_evidence, "created_at": turn.created_at,
@@ -69,13 +72,13 @@ def find_turn(db, chat_id, operation_id):
     return turn
 
 
-def use_existing(db, existing, chat, source, fingerprint, response):
+def use_existing(db, existing, chat, fingerprint, response):
     if existing.chat_id != chat.id or existing.fingerprint != fingerprint:
         raise error(409, "operation_conflict")
     expire_pending(db, chat.id)
     turn = find_turn(db, chat.id, existing.id)
     response.status_code = 202 if turn.status == "pending" else 200
-    return show_turn(turn, source)
+    return show_turn(turn, db.get(Source, turn.source_id, options=[defer(Source.segments)]))
 
 
 @router.get("/usage")
@@ -97,42 +100,45 @@ def usage(account: CurrentAccount):
 @router.get("/chats/{chat_id}/turns")
 def list_turns(chat_id: UUID, account: CurrentAccount, limit: PageLimit = 30, offset: PageOffset = 0):
     with db_session() as db, db.begin():
-        chat, source = owned_chat(db, account.id, chat_id)
+        chat, _ = owned_chat(db, account.id, chat_id)
         expire_pending(db, chat.id)
-        turns = db.scalars(select(Turn).where(Turn.chat_id == chat.id)
+        turns = db.execute(select(Turn, Source).join(Source).options(defer(Source.segments))
+                          .where(Turn.chat_id == chat.id)
                           .order_by(Turn.created_at.desc(), Turn.id.desc()).limit(limit + 1).offset(offset))
-        return page([show_turn(turn, source) for turn in turns], limit, offset)
+        return page([show_turn(turn, source) for turn, source in turns], limit, offset)
 
 
 @router.get("/chats/{chat_id}/operations/{operation_id}")
 def get_operation(chat_id: UUID, operation_id: UUID, account: CurrentAccount, response: Response):
     with db_session() as db, db.begin():
-        chat, source = owned_chat(db, account.id, chat_id)
+        chat, _ = owned_chat(db, account.id, chat_id)
         operation = db.get(Operation, (account.id, operation_id))
         if operation is None or operation.chat_id != chat.id:
             raise error(404, "operation_not_found")
         expire_pending(db, chat.id)
         turn = find_turn(db, chat.id, operation_id)
         response.status_code = 202 if turn.status == "pending" else 200
-        return show_turn(turn, source)
+        return show_turn(turn, db.get(Source, turn.source_id, options=[defer(Source.segments)]))
 
 
 @router.post("/chats/{chat_id}/turns", status_code=201)
 def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, response: Response):
     config = settings()
-    fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    # Keep existing video-only operation fingerprints valid across upgrades.
+    excluded = set() if body.allow_external_knowledge else {"allow_external_knowledge"}
+    fingerprint = hashlib.sha256(body.model_dump_json(exclude=excluded).encode()).hexdigest()
     with db_session() as db, db.begin():
         chat, source = owned_chat(db, account.id, chat_id, lock=True)
         existing = db.get(Operation, (account.id, body.operation_id))
         if existing is not None:
-            return use_existing(db, existing, chat, source, fingerprint, response)
+            return use_existing(db, existing, chat, fingerprint, response)
 
         ensure_idle(db, chat.id)
         if body.context_version != chat.context_version:
             raise error(409, "context_changed", context_version=chat.context_version)
         evidence = [segment for segment in source.segments
                     if segment["start"] >= chat.range_start and segment["end"] <= chat.range_end]
-        if not evidence:
+        if not evidence and not body.allow_external_knowledge:
             raise error(422, "range_has_no_subtitles")
         snapshot = None
         if body.prompt_id:
@@ -142,7 +148,17 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
         prior = db.execute(select(Turn.question, Turn.prompt_snapshot, Turn.answer).where(
             Turn.chat_id == chat.id, Turn.context_version == chat.context_version, Turn.status == "completed"
         ).order_by(Turn.created_at, Turn.id))
-        base_messages = build_messages(evidence, [], body.question, snapshot)
+        video_metadata = {
+            key: value for key, value in (
+                ("title", source.title),
+                ("channel_name", source.channel_name),
+                ("channel_description", source.channel_description),
+            ) if value is not None
+        }
+        base_messages = build_messages(
+            evidence, [], body.question, snapshot,
+            video_metadata=video_metadata, allow_external_knowledge=body.allow_external_knowledge,
+        )
         estimated = input_token_bound(base_messages)
         history = []
         for question, prompt, answer in prior.yield_per(20):
@@ -155,7 +171,10 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
                 estimated += 1
         if estimated > config.max_context_tokens:
             raise error(422, "context_too_large", estimated_tokens=estimated, max_tokens=config.max_context_tokens)
-        messages = build_messages(evidence, history, body.question, snapshot) if history else base_messages
+        messages = build_messages(
+            evidence, history, body.question, snapshot,
+            video_metadata=video_metadata, allow_external_knowledge=body.allow_external_knowledge,
+        ) if history else base_messages
 
         key = provider_key()
         if not key:
@@ -165,7 +184,7 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
         ).on_conflict_do_nothing(index_elements=[Operation.account_id, Operation.id])
         if db.scalar(statement.returning(Operation.id)) is None:
             existing = db.get(Operation, (account.id, body.operation_id))
-            return use_existing(db, existing, chat, source, fingerprint, response)
+            return use_existing(db, existing, chat, fingerprint, response)
 
         # Serialize admission across the UTC date boundary as well as within a quota day.
         db.execute(text("SELECT pg_advisory_xact_lock(1498694472, 1)"))

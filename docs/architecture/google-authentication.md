@@ -1,6 +1,6 @@
 # Cómo funciona el inicio de sesión con Google
 
-**Estado:** FastAPI implementa este flujo con una sesión propia persistida en PostgreSQL. Las pruebas locales simulan la verificación de Google. React todavía usa una sesión de ejemplo. [Backend](../../apps/api/README.md) · [Configurar el cliente de Google para localhost](../guides/google-sign-in-local.md)
+**Estado:** React usa Google Identity Services y FastAPI guarda su propia sesión en PostgreSQL. Las pruebas automatizadas simulan la verificación de Google. [Backend](../../apps/api/README.md) · [Configurar el cliente de Google para localhost](../guides/google-sign-in-local.md)
 
 ## Índice
 
@@ -133,17 +133,17 @@ Content-Type: application/json
 Cache-Control: no-store
 Set-Cookie: ytchat_google_attempt=intento_k82m; Path=/api/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=300
 
-{"nonce":"n_7SLfm2Y8"}
+{"nonce":"n_7SLfm2Y8","client_id":"123456-ytchat-example.apps.googleusercontent.com"}
 ```
 
 El navegador procesa `Set-Cookie` y guarda la cookie automáticamente. React lee el `nonce` del cuerpo JSON y se lo pasa al SDK de Google mediante la opción `nonce`. El SDK lleva ese valor a Google durante el inicio de sesión.
 
 ```js
 const response = await fetch("/api/auth/google/challenge", { method: "POST" });
-const { nonce } = await response.json();
+const { nonce, client_id } = await response.json();
 
 google.accounts.id.initialize({
-  client_id: GOOGLE_CLIENT_ID,
+  client_id,
   nonce,
   callback: handleGoogleCredential,
 });
@@ -242,7 +242,7 @@ Para el primer hito se propone una **cookie de sesión del navegador**, sin `Max
 
 | Ruta | Qué recibe | Qué devuelve |
 | --- | --- | --- |
-| `POST /api/auth/google/challenge` | Petición sin cuerpo y `Origin` permitido | `200` con `{ "nonce": "…" }` y la cookie temporal. |
+| `POST /api/auth/google/challenge` | Petición sin cuerpo y `Origin` permitido | `200` con `{ "nonce": "…", "client_id": "…" }` y la cookie temporal. |
 | `POST /api/auth/google` | `{ "credential": "…" }` y la cookie de intento | `200` con el perfil y la cookie de sesión. `401` si falla la credencial o el intento. |
 | `GET /api/auth/me` | Cookie de sesión, si existe | `200` con el perfil o `401` si falta una sesión válida. |
 | `POST /api/auth/logout` | Cookie de sesión, si existe, y `Origin` permitido | `204` sin cuerpo y eliminación de la cookie. Si ya estaba cerrada, también devuelve `204`. |

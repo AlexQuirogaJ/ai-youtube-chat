@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
@@ -12,7 +12,7 @@ from ..db import db_session
 from ..errors import error
 from ..extraction import extraction_slot
 from ..models import Chat, ChatTag, SavedPrompt, Source, Tag, Turn
-from ..transcripts import load_transcript, video_id
+from ..transcripts import list_subtitle_tracks, load_transcript, video_id
 from .auth import CurrentAccount
 
 router = APIRouter(prefix="/api", tags=["history"])
@@ -51,6 +51,11 @@ class Range(Body):
 
 class ChatTags(Body):
     tags: Tags
+
+
+class SubtitleSelection(Body):
+    language: str = Field(max_length=50, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    kind: Literal["manual", "automatic"]
 
 
 class PromptInput(Body):
@@ -98,14 +103,27 @@ def chat_tags(db, account_id, chat_ids):
     return result
 
 
-def show_chat(chat, source, tags):
-    return {
+def show_chat(chat, source, tags, subtitle_tracks=None):
+    result = {
         "id": chat.id, "video_id": source.video_id, "title": source.title,
         "duration": source.duration, "range": {"start": chat.range_start, "end": chat.range_end},
         "source_version": source.version, "language": source.language, "subtitle_kind": source.kind,
         "context_version": chat.context_version, "tags": tags,
         "created_at": chat.created_at, "updated_at": chat.updated_at,
     }
+    if subtitle_tracks is not None:
+        result["subtitle_tracks"] = subtitle_tracks
+    return result
+
+
+def store_source(db, source_data):
+    values = {key: value for key, value in source_data.items() if key != "subtitle_tracks"}
+    db.execute(insert(Source).values(**values).on_conflict_do_nothing(
+        index_elements=[Source.video_id, Source.version]
+    ))
+    return db.scalar(select(Source).options(defer(Source.segments)).where(
+        Source.video_id == values["video_id"], Source.version == values["version"]
+    ))
 
 
 def page(items, limit, offset):
@@ -118,17 +136,11 @@ def create_chat(body: NewChat, account: CurrentAccount):
     with extraction_slot():
         source_data = load_transcript(identifier)
     with db_session() as db, db.begin():
-        statement = insert(Source).values(**source_data).on_conflict_do_nothing(
-            index_elements=[Source.video_id, Source.version]
-        )
-        db.execute(statement)
-        source = db.scalar(select(Source).options(defer(Source.segments)).where(
-            Source.video_id == source_data["video_id"], Source.version == source_data["version"]
-        ))
+        source = store_source(db, source_data)
         chat = Chat(account_id=account.id, source_id=source.id, range_start=0, range_end=source.duration)
         db.add(chat)
         db.flush()
-        return show_chat(chat, source, [])
+        return show_chat(chat, source, [], source_data.get("subtitle_tracks"))
 
 
 @router.get("/chats")
@@ -156,6 +168,61 @@ def get_chat(chat_id: UUID, account: CurrentAccount):
     with db_session() as db:
         chat, source = owned_chat(db, account.id, chat_id)
         return show_chat(chat, source, chat_tags(db, account.id, [chat.id]).get(chat.id, []))
+
+
+@router.get("/chats/{chat_id}/subtitles")
+def get_subtitle_tracks(chat_id: UUID, account: CurrentAccount):
+    with db_session() as db:
+        _, source = owned_chat(db, account.id, chat_id)
+        identifier = source.video_id
+    with extraction_slot():
+        return list_subtitle_tracks(identifier)
+
+
+def update_subtitles(chat_id: UUID, account_id: UUID, selection: tuple[str, str] | None = None):
+    refresh = selection is None
+    with db_session() as db, db.begin():
+        chat, source = owned_chat(db, account_id, chat_id, lock=True)
+        language = source.language.removesuffix("-orig") if source.kind == "automatic" else source.language
+        active = (language, source.kind)
+        if refresh:
+            selection = active
+        elif selection == active:
+            return show_chat(chat, source, chat_tags(db, account_id, [chat.id]).get(chat.id, []))
+        ensure_idle(db, chat.id)
+        identifier = source.video_id
+        previous_source_id = source.id
+
+    with extraction_slot():
+        source_data = load_transcript(identifier, selection)
+
+    with db_session() as db, db.begin():
+        chat, previous = owned_chat(db, account_id, chat_id, lock=True)
+        ensure_idle(db, chat.id)
+        if refresh and previous.id != previous_source_id:
+            raise error(409, "context_changed", context_version=chat.context_version)
+        source = store_source(db, source_data)
+        if source.id != previous.id:
+            full_video = (chat.range_start, chat.range_end) == (0, previous.duration)
+            if full_video or chat.range_start >= source.duration:
+                chat.range_start, chat.range_end = 0, source.duration
+            else:
+                chat.range_end = min(chat.range_end, source.duration)
+            chat.source_id = source.id
+            chat.context_version += 1
+            chat.updated_at = datetime.now(timezone.utc)
+        tags = chat_tags(db, account_id, [chat.id]).get(chat.id, [])
+        return show_chat(chat, source, tags, source_data.get("subtitle_tracks"))
+
+
+@router.patch("/chats/{chat_id}/subtitles")
+def set_subtitle_track(chat_id: UUID, body: SubtitleSelection, account: CurrentAccount):
+    return update_subtitles(chat_id, account.id, (body.language, body.kind))
+
+
+@router.post("/chats/{chat_id}/subtitles/refresh")
+def refresh_subtitles(chat_id: UUID, account: CurrentAccount):
+    return update_subtitles(chat_id, account.id)
 
 
 @router.patch("/chats/{chat_id}/range")

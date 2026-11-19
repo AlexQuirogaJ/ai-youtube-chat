@@ -1,10 +1,36 @@
 # YT Chat
 
-App en definición para conversar sobre vídeos de YouTube usando sus subtítulos, ver el vídeo y acotar el tramo que sirve de contexto.
+Conversa sobre vídeos de YouTube usando los subtítulos del tramo que selecciones. Inicia sesión con Google para recuperar tus chats, etiquetas y prompts guardados.
 
-**Estado:** el frontend React usa datos de ejemplo. El [backend FastAPI](apps/api/README.md) incluye sesión con Google, historial en PostgreSQL, extracción de subtítulos con yt-dlp y generación con OpenRouter. Hay una plantilla para desplegar la API en AWS Lambda.
+## Ejecutar en local
 
-Para ejecutar la interfaz con Node.js 22.12 o posterior:
+Necesitas Docker con Compose, Python 3.13, `uv` y Node.js 22.12 o posterior con npm.
+
+### Backend · FastAPI y PostgreSQL
+
+En una terminal, desde la raíz del repositorio, prepara el archivo de configuración y arranca PostgreSQL.
+
+```sh
+cd apps/api
+cp -n .env.example .env
+docker compose up -d --wait
+```
+
+En `apps/api/.env`, configura `GOOGLE_CLIENT_ID` y conserva `WEB_ORIGIN=http://localhost:5173`. Para generar respuestas, configura también `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` y `MODEL_CONTEXT_WINDOW`. [Configurar el cliente web de Google](docs/guides/google-sign-in-local.md) · [Configurar OpenRouter](apps/api/README.md#ejecutar-en-local)
+
+En la misma terminal, instala las dependencias, aplica las migraciones y arranca FastAPI.
+
+```sh
+uv sync --locked
+uv run alembic upgrade head
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+Consulta la [guía de PostgreSQL y Alembic](docs/guides/postgresql-connection.md) para entender la URL de conexión, el volumen de Docker y las migraciones.
+
+### Frontend · React y Vite
+
+En una segunda terminal, desde la raíz del repositorio, arranca React.
 
 ```sh
 cd apps/web
@@ -12,4 +38,6 @@ npm ci
 npm run dev
 ```
 
-Consulta el [índice de documentación](docs/README.md) para conocer el alcance, la arquitectura y las decisiones pendientes.
+Abre [http://localhost:5173](http://localhost:5173). Para comprobar que la API tiene acceso a PostgreSQL a través de Vite, abre [http://localhost:5173/api/ready](http://localhost:5173/api/ready).
+
+Consulta el [índice de documentación](docs/README.md) para conocer la arquitectura y el plan de despliegue.

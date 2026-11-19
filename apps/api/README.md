@@ -12,16 +12,18 @@ docker compose up -d --wait
 cp -n .env.example .env
 uv sync --locked
 uv run alembic upgrade head
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-Consulta `http://127.0.0.1:8000/api/docs` para explorar la API, o pide `/api/health` para comprobar FastAPI y `/api/ready` para comprobar la conexión a PostgreSQL. Vite reenvía `/api` y React sigue funcionando como demo local. Si sirves la web en otro origen, ajusta `WEB_ORIGIN` al origen exacto.
+Consulta `http://127.0.0.1:8001/api/docs` para explorar la API, o pide `/api/health` para comprobar FastAPI y `/api/ready` para comprobar la conexión a PostgreSQL. Vite reenvía `/api` desde el navegador. Si sirves la web en otro origen, ajusta `WEB_ORIGIN` al origen exacto.
 
-Para probar el login, configura `GOOGLE_CLIENT_ID` y usa un ID token emitido para ese cliente con el nonce del intento de login. Las peticiones que modifican datos requieren el encabezado `Origin` configurado. Puedes limitar la demo a cuentas concretas con `GOOGLE_ALLOWED_SUBJECTS`, un array JSON de los identificadores `sub` de Google. [Flujo de login](../../docs/architecture/google-authentication.md)
+Para probar el login, configura `GOOGLE_CLIENT_ID` y abre el frontend en `http://localhost:5173`. La API entrega el ID público y el nonce al preparar el botón de Google. Las peticiones que modifican datos requieren el encabezado `Origin` configurado. Puedes limitar la demo a cuentas concretas con `GOOGLE_ALLOWED_SUBJECTS`, un array JSON de los identificadores `sub` de Google. [Flujo de login](../../docs/architecture/google-authentication.md)
 
-La generación se habilita con `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` y `MODEL_CONTEXT_WINDOW`. Escoge un modelo con salida estructurada JSON y un proveedor compatible con `data_collection=deny`. El límite de entrada usa una estimación conservadora basada en bytes UTF-8 más un margen para el formato del modelo. El backend rechaza el contexto excesivo y conserva el turno cuando el proveedor falla. Las cuotas se reinician a medianoche UTC. [Configuración de ejemplo](.env.example)
+La generación se habilita con `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` y `MODEL_CONTEXT_WINDOW`. Escoge un modelo con salida estructurada JSON y un proveedor compatible con `data_collection=deny`. El presupuesto de entrada por defecto (`MAX_CONTEXT_TOKENS=150000`) está dimensionado para unas 10.000 palabras de subtítulos. Se estima a partir de los bytes UTF-8 de la solicitud completa más un margen para el formato del modelo. La cantidad de palabras que cabe depende del idioma, la segmentación y el historial. Con la reserva de salida por defecto, `MODEL_CONTEXT_WINDOW` debe ser de al menos 153.500 tokens. El backend rechaza el contexto excesivo y conserva el turno cuando el proveedor falla. Las cuotas se reinician a medianoche UTC. [Configuración de ejemplo](.env.example)
 
-El orden inicial de idiomas es español e inglés. Para los idiomas configurados, se prefieren pistas manuales y después automáticas de origen. Las transcripciones versionadas se guardan en PostgreSQL una vez por vídeo y versión. Los chats referencian esa fuente y pueden descargarla en TXT. Al borrar un chat se conservan la fuente compartida, el registro idempotente y los contadores. La caducidad de fuentes queda pendiente de definir.
+OpenRouter selecciona automáticamente un proveedor compatible. En un workspace con **BYOK-only routing**, la selección automática se limita a las claves propias elegibles. Para fijar un proveedor concreto, rellena `OPENROUTER_PROVIDER` (por ejemplo, `google-ai-studio`) o usa `OpenRouterProvider` en SAM. Si el modelo o las políticas del workspace impiden encontrar un proveedor, el turno se guarda como fallido con el código `generation_route_unavailable`. [Claves de proveedor por workspace](https://openrouter.ai/docs/guides/features/workspaces/overview)
+
+La pista inicial es la manual del idioma original cuando se puede identificar. Después se prefiere una pista en inglés, primero manual y luego automática. Si tampoco hay una pista en inglés, se elige otra disponible. Las transcripciones versionadas se guardan en PostgreSQL una vez por vídeo y versión. Cambiar la pista del chat actualiza el contexto para las siguientes preguntas y conserva la fuente de cada respuesta anterior. Los chats pueden descargar la transcripción activa en TXT. Al borrar un chat se conservan la fuente compartida, el registro idempotente y los contadores. La caducidad de fuentes queda pendiente de definir.
 
 ## Contrato HTTP
 
@@ -32,6 +34,7 @@ Los errores funcionales usan `{"detail":{"code":"..."}}`. Para listas, usa `limi
 | Sesión | `POST /api/auth/google/challenge`, `POST /api/auth/google` con `credential`, `GET /api/auth/me` y `POST /api/auth/logout` |
 | Chats | `POST /api/chats` con `url`, `GET /api/chats`, `GET /api/chats/{id}` y `DELETE /api/chats/{id}` |
 | Rango | `PATCH /api/chats/{id}/range` con `start` y `end` en segundos. Devuelve el chat con su `context_version` vigente |
+| Subtítulos | `GET /api/chats/{id}/subtitles` lista las pistas manuales y automáticas de origen. `PATCH /api/chats/{id}/subtitles` con `language` y `kind` cambia la pista activa. `POST /api/chats/{id}/subtitles/refresh` vuelve a descargar la pista activa de YouTube y actualiza la lista de pistas |
 | Tags | `GET /api/tags`, `PUT /api/chats/{id}/tags` con `tags` como lista de nombres, y filtro `tag_id` repetible en `GET /api/chats` |
 | Transcripción | `GET /api/chats/{id}/transcript` devuelve la fuente completa. Añade `download=true` para descargarla |
 | Prompts | `GET /api/prompts?q=...`, `POST /api/prompts`, y `GET`, `PUT` y `DELETE` en `/api/prompts/{id}`. Crear y editar reciben `title` e `instructions` |

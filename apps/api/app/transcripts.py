@@ -43,28 +43,68 @@ def video_id(url: str) -> str:
         raise error(422, "invalid_video_url") from None
 
 
-def choose_track(metadata: dict, languages: tuple[str, ...]):
+def subtitle_tracks(metadata: dict) -> dict[tuple[str, str], dict]:
+    tracks = {}
+    originals = set()
     for field, kind in (("subtitles", "manual"), ("automatic_captions", "automatic")):
-        tracks = metadata.get(field) or {}
-        for preferred in languages:
-            matches = sorted(
-                (key for key in tracks if key == preferred or key.startswith(preferred + "-")),
-                key=lambda key: (key != preferred, key),
-            )
-            for language in matches:
-                for track in tracks[language]:
-                    url = track.get("url")
-                    if track.get("ext") != "json3" or not isinstance(url, str):
-                        continue
-                    parsed = urlsplit(url)
-                    if (
-                        parsed.scheme == "https"
-                        and parsed.netloc in {"www.youtube.com", "youtube.com"}
-                        and parsed.path == "/api/timedtext"
-                        and "tlang" not in parse_qs(parsed.query)
-                    ):
-                        return language, kind, url
-    raise error(422, "subtitles_unavailable")
+        for code, formats in (metadata.get(field) or {}).items():
+            for track in formats:
+                url = track.get("url")
+                if track.get("ext") != "json3" or not isinstance(url, str):
+                    continue
+                parsed = urlsplit(url)
+                if (parsed.scheme, parsed.netloc, parsed.path) not in {
+                    ("https", "www.youtube.com", "/api/timedtext"),
+                    ("https", "youtube.com", "/api/timedtext"),
+                }:
+                    continue
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                if "tlang" in query:
+                    continue
+                original = kind == "automatic" and code.endswith("-orig")
+                # yt-dlp exposes the original automatic track under two aliases.
+                language = code.removesuffix("-orig") if original else code
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,49}", language):
+                    continue
+                locale = query.get("lang", [language])[0] or language
+                if original:
+                    originals.add(locale.casefold())
+                key = (language, kind)
+                option = {"url": url, "locale": locale, "name": optional_text(track.get("name"), 120)}
+                if original:
+                    tracks[key] = option
+                else:
+                    tracks.setdefault(key, option)
+
+    # yt-dlp gives original audio formats a language preference of 10.
+    audio_languages = {
+        fmt["language"].casefold() for fmt in (metadata.get("formats") or [])
+        if fmt.get("language_preference") == 10 and fmt.get("language")
+    } or originals
+    audio_bases = {language.split("-", 1)[0] for language in audio_languages}
+
+    def priority(item):
+        (language, kind), track = item
+        code = track["locale"].casefold()
+        base = code.split("-", 1)[0]
+        original_audio = base in audio_bases
+        variant = (language != track["locale"], code, language)
+        if kind == "manual" and original_audio:
+            return (0, code not in audio_languages, *variant)
+        if base == "en":
+            return (1, kind != "manual", code != "en", *variant)
+        if original_audio:
+            return (2, code not in audio_languages, *variant)
+        return (3, kind != "manual", *variant)
+
+    return dict(sorted(tracks.items(), key=priority))
+
+
+def describe_tracks(tracks):
+    return [
+        {"language": language, "kind": kind, "locale": track["locale"], "name": track["name"]}
+        for (language, kind), track in tracks.items()
+    ]
 
 
 def normalize(payload: dict, duration: float) -> list[dict]:
@@ -85,35 +125,67 @@ def normalize(payload: dict, duration: float) -> list[dict]:
     ]
 
 
-def load_transcript(identifier: str) -> dict:
-    config = settings()
-    deadline = monotonic() + config.transcript_timeout
+def yt_dlp_metadata(url: str, timeout: float, *options: str) -> dict:
+    command = [
+        sys.executable, "-m", "yt_dlp", "--ignore-config",
+        "--skip-download", "--no-warnings", "--no-progress", "--no-cache-dir", "--no-plugin-dirs",
+        "--no-js-runtimes", "--js-runtimes", "node",
+        "--socket-timeout", "5", "--retries", "0", "--extractor-retries", "0",
+        *options, url,
+    ]
+    environment = {
+        name: os.environ[name]
+        for name in ("PATH", "PYTHONPATH", "LANG", "SSL_CERT_FILE", "SSL_CERT_DIR")
+        if name in os.environ
+    }
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=environment,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            raise
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
+    metadata = json.loads(stdout)
+    if not isinstance(metadata, dict):
+        raise ValueError("Expected yt-dlp metadata")
+    return metadata
+
+
+def optional_text(value: object, limit: int) -> str | None:
+    if isinstance(value, str):
+        return value.replace("\x00", "").strip()[:limit] or None
+    return None
+
+
+def load_channel_metadata(channel_id: object, deadline: float) -> dict:
+    if not isinstance(channel_id, str) or not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel_id):
+        return {}
+    remaining = min(3, deadline - monotonic())
+    if remaining <= 0:
+        return {}
     try:
-        command = [
-            sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
-            "--skip-download", "--no-warnings", "--no-progress", "--no-cache-dir", "--no-plugin-dirs",
-            "--no-js-runtimes", "--js-runtimes", "node",
-            "--socket-timeout", "5", "--retries", "0", "--extractor-retries", "0",
-            "--print", "%(.{id,title,duration,subtitles,automatic_captions,live_status})j",
-            f"https://www.youtube.com/watch?v={identifier}",
-        ]
-        environment = {
-            name: os.environ[name]
-            for name in ("PATH", "PYTHONPATH", "LANG", "SSL_CERT_FILE", "SSL_CERT_DIR")
-            if name in os.environ
-        }
-        with subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=environment,
-        ) as process:
-            try:
-                stdout, stderr = process.communicate(timeout=config.transcript_timeout)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.communicate()
-                raise
-            if process.returncode:
-                raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
-        metadata = json.loads(stdout)
+        metadata = yt_dlp_metadata(
+            f"https://www.youtube.com/channel/{channel_id}/about", remaining,
+            "--flat-playlist", "--playlist-items", "0", "--print", "playlist:%(.{channel_id,channel,description})j",
+        )
+    except (subprocess.SubprocessError, ValueError, OSError):
+        return {}
+    return metadata if metadata.get("channel_id") == channel_id else {}
+
+
+def video_metadata(identifier: str, timeout: float) -> dict:
+    try:
+        result = yt_dlp_metadata(
+            f"https://www.youtube.com/watch?v={identifier}", timeout,
+            "--no-playlist", "--print",
+            '{"video":%(.{id,title,channel,channel_id,uploader,duration,subtitles,automatic_captions,live_status})j,'
+            '"formats":%(formats.:.{language,language_preference}|[])j}',
+        )
+        metadata = {**result["video"], "formats": result["formats"]}
     except subprocess.TimeoutExpired:
         raise error(504, "transcript_timeout") from None
     except subprocess.CalledProcessError as exc:
@@ -123,7 +195,7 @@ def load_transcript(identifier: str) -> dict:
         if any(marker in stderr for marker in (b"private video", b"video unavailable", b"members-only")):
             raise error(422, "video_unavailable") from None
         raise error(503, "transcript_unavailable") from None
-    except (ValueError, OSError):
+    except (ValueError, OSError, KeyError, TypeError):
         raise error(503, "transcript_unavailable") from None
 
     duration = metadata.get("duration")
@@ -132,15 +204,32 @@ def load_transcript(identifier: str) -> dict:
         or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0
     ):
         raise error(422, "video_unavailable")
+    return metadata
+
+
+def list_subtitle_tracks(identifier: str):
+    return describe_tracks(subtitle_tracks(video_metadata(identifier, settings().transcript_timeout)))
+
+
+def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -> dict:
+    config = settings()
+    deadline = monotonic() + config.transcript_timeout
+    metadata = video_metadata(identifier, config.transcript_timeout)
+    duration = metadata["duration"]
     if duration > config.max_video_seconds:
         raise error(422, "video_too_long", max_seconds=config.max_video_seconds)
 
-    language, kind, url = choose_track(metadata, config.subtitle_languages)
+    tracks = subtitle_tracks(metadata)
+    if selection is None:
+        selection = next(iter(tracks), None)
+    if selection not in tracks:
+        raise error(422, "subtitle_track_unavailable" if selection else "subtitles_unavailable")
+    language, kind = selection
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise error(504, "transcript_timeout")
     try:
-        data = asyncio.run(download_track(url, remaining, config.max_subtitle_bytes))
+        data = asyncio.run(download_track(tracks[selection]["url"], remaining, config.max_subtitle_bytes))
         segments = normalize(json.loads(data), duration)
     except (TimeoutError, httpx.TimeoutException):
         raise error(504, "transcript_timeout") from None
@@ -153,8 +242,19 @@ def load_transcript(identifier: str) -> dict:
         "video_id": identifier, "title": str(metadata.get("title") or identifier).replace("\x00", "")[:500],
         "duration": duration, "language": language[:50], "kind": kind, "segments": segments,
     }
+    channel_metadata = load_channel_metadata(metadata.get("channel_id"), deadline)
+    channel_name = (
+        optional_text(metadata.get("channel"), 500)
+        or optional_text(channel_metadata.get("channel"), 500)
+        or optional_text(metadata.get("uploader"), 500)
+    )
+    channel_description = optional_text(channel_metadata.get("description"), 1000)
+    if channel_name:
+        version_data["channel_name"] = channel_name
+    if channel_description:
+        version_data["channel_description"] = channel_description
     version = hashlib.sha256(json.dumps(version_data, sort_keys=True).encode()).hexdigest()
-    return {**version_data, "version": version}
+    return {**version_data, "version": version, "subtitle_tracks": describe_tracks(tracks)}
 
 
 async def download_track(url, remaining, max_bytes):

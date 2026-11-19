@@ -76,7 +76,8 @@ def cookie_options(path: str):
 
 @router.post("/google/challenge")
 def challenge(response: Response):
-    if not settings().google_client_id:
+    config = settings()
+    if not config.google_client_id:
         raise error(503, "google_unavailable")
     token, nonce = token_urlsafe(32), token_urlsafe(32)
     now = datetime.now(timezone.utc)
@@ -84,7 +85,7 @@ def challenge(response: Response):
         db.execute(delete(LoginAttempt).where(LoginAttempt.expires_at <= now))
         db.add(LoginAttempt(token_hash=digest(token), nonce=nonce, expires_at=now + timedelta(minutes=5)))
     response.set_cookie(ATTEMPT_COOKIE, token, max_age=300, **cookie_options(ATTEMPT_PATH))
-    return {"nonce": nonce}
+    return {"nonce": nonce, "client_id": config.google_client_id}
 
 
 @router.post("/google", response_model=UserResponse)

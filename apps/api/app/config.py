@@ -15,16 +15,16 @@ class Settings(BaseSettings):
     web_origin: str = "http://localhost:5173"
     google_client_id: str = ""
     google_allowed_subjects: frozenset[str] = frozenset()
-    subtitle_languages: tuple[str, ...] = ("es", "en")
     transcript_timeout: PositiveInt = 18
     max_video_seconds: PositiveInt = 14_400
-    max_subtitle_bytes: PositiveInt = 524_288
+    max_subtitle_bytes: PositiveInt = 4_194_304
     openrouter_api_key: str = ""
     openrouter_secret_arn: str = ""
     openrouter_model: str = ""
+    openrouter_provider: str = ""
     model_context_window: PositiveInt | None = None
-    max_context_tokens: PositiveInt = 24_000
-    max_output_tokens: PositiveInt = 1_200
+    max_context_tokens: PositiveInt = 150_000
+    max_output_tokens: PositiveInt = 3_500
     daily_user_requests: PositiveInt = 15
     daily_global_requests: PositiveInt = 100
     generation_timeout: PositiveInt = 22
@@ -48,8 +48,6 @@ class Settings(BaseSettings):
             raise ValueError("The configured input and output must fit MODEL_CONTEXT_WINDOW")
         if max(self.transcript_timeout, self.generation_timeout) > 24:
             raise ValueError("Upstream timeouts must leave headroom for HTTP API")
-        if not self.subtitle_languages:
-            raise ValueError("SUBTITLE_LANGUAGES must contain at least one language")
         return self
 
     @property
