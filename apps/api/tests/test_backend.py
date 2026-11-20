@@ -4,6 +4,7 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
@@ -15,13 +16,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from app import generation, transcripts
+from app import generation, main, transcripts
 from app.config import Settings, settings
 from app.db import engine
 from app.errors import error
 from app.generation import ModelFailure, ModelReply, verified_citations
 from app.lambda_handler import handler
 from app.main import app
+from app.models import Account
 from app.routes import auth, chats, turns
 from app.transcripts import normalize, subtitle_tracks, video_id
 
@@ -216,7 +218,8 @@ def postgres():
             patch.setenv(key, value)
         for key in ("DB_SECRET_ARN", "OPENROUTER_SECRET_ARN"):
             patch.setenv(key, "")
-        patch.setenv("GOOGLE_ALLOWED_SUBJECTS", "[]")
+        for key in ("GOOGLE_ALLOWED_SUBJECTS", "GOOGLE_ALLOWED_EMAILS"):
+            patch.setenv(key, "[]")
         settings.cache_clear()
         engine.cache_clear()
         config = Config("alembic.ini")
@@ -246,6 +249,41 @@ def login_client(monkeypatch, subject):
     client.cookies.set(auth.ATTEMPT_COOKIE, old_attempt, path=auth.ATTEMPT_PATH)
     assert client.post("/api/auth/google", json={"credential": "fake-token"}).status_code == 401
     return client
+
+
+@pytest.mark.parametrize(("claims", "allowed_subjects", "expected"), [
+    ({"sub": "email-account", "email": "Allowed@Gmail.com", "email_verified": True}, [], 200),
+    ({"sub": "email-account", "email": "allowed@gmail.com", "email_verified": False}, [], 403),
+    ({"sub": "email-account", "email": "allowed@gmail.com"}, [], 403),
+    ({"sub": "email-account", "email": "other@gmail.com", "email_verified": True}, [], 403),
+    ({"sub": "legacy-account"}, ["legacy-account"], 200),
+])
+def test_google_login_allowlist(monkeypatch, claims, allowed_subjects, expected):
+    config = Settings(
+        _env_file=None, google_client_id="test-client", web_origin=ORIGIN,
+        google_allowed_emails=[" Allowed@Gmail.com "], google_allowed_subjects=allowed_subjects,
+    )
+    monkeypatch.setattr(main, "settings", lambda: config)
+    monkeypatch.setattr(auth, "settings", lambda: config)
+    monkeypatch.setattr(auth, "verify_google", lambda *_: {"nonce": "test-nonce", **claims})
+    session = MagicMock()
+    session.__enter__.return_value = session
+    account = Account(id=uuid4(), google_sub=claims["sub"], display_name=None)
+    session.scalar.side_effect = ["consumed-attempt", account]
+    db_session = MagicMock(return_value=session)
+    monkeypatch.setattr(auth, "db_session", db_session)
+
+    client = TestClient(app, headers={"Origin": ORIGIN})
+    client.cookies.set(auth.ATTEMPT_COOKIE, "test-attempt", path=auth.ATTEMPT_PATH)
+    response = client.post("/api/auth/google", json={"credential": "fake-token"})
+
+    assert response.status_code == expected
+    if expected == 200:
+        assert response.json()["id"] == str(account.id)
+        assert client.cookies.get(auth.SESSION_COOKIE)
+    else:
+        assert response.json()["detail"]["code"] == "account_not_allowed"
+        db_session.assert_not_called()
 
 
 def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):

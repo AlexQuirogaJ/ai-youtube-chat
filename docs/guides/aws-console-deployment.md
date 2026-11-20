@@ -154,7 +154,7 @@ En el bucket privado de código, selecciona **Upload → Add files** y sube `yt-
 1. En **Secrets Manager**, crea los secretos de texto para PostgreSQL y OpenRouter siguiendo [Crear los secretos de Lambda](aws-deployment.md#4-crear-los-secretos-de-lambda). Guarda los ARN completos. La URL del secreto usa `sslrootcert=/var/task/certs/global-bundle.pem`, la ruta de la CA que incorpora la imagen.
 2. En **S3 → Create bucket**, crea el bucket privado para la web. Conserva **Block all public access** y **Bucket owner enforced**. Desde `apps/web`, en tu equipo, ejecuta `npm ci` y `npm run build`.
 3. En el bucket web, elige **Upload → Add folder** y selecciona `apps/web/dist/assets` para dejar la carpeta `assets/` en la raíz. En **Properties → Metadata**, añade el encabezado de sistema `Cache-Control` con el valor `public,max-age=31536000,immutable`. En otra subida, elige **Add files** y selecciona `apps/web/dist/index.html`. Usa `Cache-Control: no-cache` para ese objeto. Comprueba que la raíz del bucket contiene `index.html` y `assets/`. [Subir archivos y carpetas desde S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html)
-4. Crea la distribución CloudFront con S3 como origen privado y `index.html` como objeto raíz. Autoriza el origen HTTPS en Google, guarda el ID del cliente web y obtén los identificadores `sub` de las cuentas permitidas. Sigue los puntos 2 a 5 de [Publicar la web y registrar su origen en Google](aws-deployment.md#5-publicar-la-web-y-registrar-su-origen-en-google). Abre la URL HTTPS en el navegador para comprobar que carga el HTML.
+4. Crea la distribución CloudFront con S3 como origen privado y `index.html` como objeto raíz. Autoriza el origen HTTPS en Google y guarda el ID del cliente web. Sigue los puntos 2 a 4 de [Publicar la web y registrar su origen en Google](aws-deployment.md#5-publicar-la-web-y-registrar-su-origen-en-google). Si vas a autorizar cuentas por `sub`, sigue también el punto 5. Abre la URL HTTPS en el navegador para comprobar que carga el HTML.
 
 ## 5. Crear ECR y construir la imagen con CodeBuild
 
@@ -208,13 +208,14 @@ En el bucket privado de código, selecciona **Upload → Add files** y sube `yt-
 2. En **ECR → yt-chat-backend → Permissions**, permite que el principal de servicio `lambda.amazonaws.com` lea la imagen. Para la función y el repositorio en la misma cuenta, usa los permisos `ecr:BatchGetImage` y `ecr:GetDownloadUrlForLayer`. [Política de repositorio de ECR para Lambda](https://docs.aws.amazon.com/lambda/latest/dg/images-create.html)
 3. En **Lambda → Create function → Container image**, escribe `yt-chat-backend` como nombre, elige la imagen de ECR con etiqueta `v1` y selecciona arquitectura **x86_64**. Usa el rol del punto 1. El comando de arranque viene del Dockerfile. [Crear una Lambda desde una imagen](https://docs.aws.amazon.com/prescriptive-guidance/latest/patterns/deploy-lambda-functions-with-container-images.html)
 4. En **Configuration → General configuration → Edit**, fija **1024 MB** de memoria y **29 segundos** de timeout. En **Configuration → VPC → Edit**, elige la VPC de RDS, las subredes privadas con salida por NAT y el grupo `ytchat-lambda`.
-5. En **Configuration → Environment variables → Edit**, añade los siguientes valores. Los nombres coinciden con la [configuración de la aplicación](../../apps/api/app/config.py) y con los valores de la [plantilla SAM](../../apps/api/template.yaml).
+5. En **Configuration → Environment variables → Edit**, añade los valores de la tabla. Para mantener la demo privada, rellena al menos una de las dos listas de Google. Si rellenas ambas, se admite cualquier cuenta cuyo `sub` o correo verificado figure en ellas. [Configuración de la aplicación](../../apps/api/app/config.py)
 
    | Variable | Valor |
    | --- | --- |
    | `WEB_ORIGIN` | URL HTTPS de CloudFront o del dominio propio, sin barra final |
    | `GOOGLE_CLIENT_ID` | ID del cliente web de Google |
-   | `GOOGLE_ALLOWED_SUBJECTS` | Array JSON con al menos un `sub`, por ejemplo `["123456789012345678901"]` |
+   | `GOOGLE_ALLOWED_EMAILS` | Array JSON de direcciones Gmail autorizadas, por ejemplo `["ana@gmail.com"]` |
+   | `GOOGLE_ALLOWED_SUBJECTS` | Array JSON de identificadores `sub` autorizados, por ejemplo `["123456789012345678901"]` |
    | `DB_SECRET_ARN` | ARN del secreto con la URL PostgreSQL |
    | `OPENROUTER_SECRET_ARN` | ARN del secreto con la clave de OpenRouter |
    | `OPENROUTER_MODEL` | ID del modelo de OpenRouter que probaste en local |

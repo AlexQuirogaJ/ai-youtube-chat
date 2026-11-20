@@ -106,8 +106,15 @@ def login(body: Credential, request: Request, response: Response):
     if (not isinstance(subject, str) or not 1 <= len(subject) <= 255 or "\x00" in subject
             or not isinstance(nonce, str) or "\x00" in nonce):
         raise error(401, "invalid_google_credential")
-    if config.google_allowed_subjects and subject not in config.google_allowed_subjects:
-        raise error(403, "account_not_allowed")
+    if config.google_allowed_subjects or config.google_allowed_emails:
+        email = claims.get("email")
+        allowed_email = (
+            claims.get("email_verified") is True
+            and isinstance(email, str)
+            and email.lower() in config.google_allowed_emails
+        )
+        if subject not in config.google_allowed_subjects and not allowed_email:
+            raise error(403, "account_not_allowed")
 
     now = datetime.now(timezone.utc)
     token = token_urlsafe(32)

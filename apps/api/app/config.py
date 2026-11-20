@@ -1,9 +1,10 @@
 from functools import cache
+from re import fullmatch
 from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config as AwsConfig
-from pydantic import PositiveInt, model_validator
+from pydantic import PositiveInt, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
     web_origin: str = "http://localhost:5173"
     google_client_id: str = ""
     google_allowed_subjects: frozenset[str] = frozenset()
+    google_allowed_emails: frozenset[str] = frozenset()
     transcript_timeout: PositiveInt = 18
     max_video_seconds: PositiveInt = 14_400
     max_subtitle_bytes: PositiveInt = 4_194_304
@@ -30,6 +32,14 @@ class Settings(BaseSettings):
     generation_timeout: PositiveInt = 22
     max_concurrent_generations: PositiveInt = 4
     max_concurrent_extractions: PositiveInt = 3
+
+    @field_validator("google_allowed_emails")
+    @classmethod
+    def validate_google_allowed_emails(cls, emails: frozenset[str]) -> frozenset[str]:
+        normalized = frozenset(email.strip().lower() for email in emails)
+        if any(not fullmatch(r"[^\s@]+@gmail\.com", email) for email in normalized):
+            raise ValueError("GOOGLE_ALLOWED_EMAILS must contain @gmail.com addresses")
+        return normalized
 
     @model_validator(mode="after")
     def validate_config(self):
