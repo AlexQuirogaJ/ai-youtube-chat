@@ -106,6 +106,7 @@ def chat_tags(db, account_id, chat_ids):
 def show_chat(chat, source, tags, subtitle_tracks=None):
     result = {
         "id": chat.id, "video_id": source.video_id, "title": source.title,
+        "channel_name": source.channel_name, "video_description": source.video_description,
         "duration": source.duration, "range": {"start": chat.range_start, "end": chat.range_end},
         "source_version": source.version, "language": source.language, "subtitle_kind": source.kind,
         "context_version": chat.context_version, "tags": tags,
@@ -171,12 +172,26 @@ def get_chat(chat_id: UUID, account: CurrentAccount):
 
 
 @router.get("/chats/{chat_id}/subtitles")
-def get_subtitle_tracks(chat_id: UUID, account: CurrentAccount):
+def get_subtitle_tracks(chat_id: UUID, account: CurrentAccount, include_video_metadata: bool = False):
     with db_session() as db:
         _, source = owned_chat(db, account.id, chat_id)
         identifier = source.video_id
+        missing_metadata = source.video_description is None or source.channel_name is None
     with extraction_slot():
-        return list_subtitle_tracks(identifier)
+        if not include_video_metadata:
+            return list_subtitle_tracks(identifier)
+        details = list_subtitle_tracks(identifier, include_video_metadata=True)
+    if missing_metadata and (details["video_description"] or details["channel_name"]):
+        with db_session() as db, db.begin():
+            fill_video_metadata(db, identifier, details)
+    return details
+
+
+def fill_video_metadata(db, identifier, details):
+    for column in (Source.video_description, Source.channel_name):
+        value = details.get(column.key)
+        if value:
+            db.execute(update(Source).where(Source.video_id == identifier, column.is_(None)).values({column: value}))
 
 
 def update_subtitles(chat_id: UUID, account_id: UUID, selection: tuple[str, str] | None = None):

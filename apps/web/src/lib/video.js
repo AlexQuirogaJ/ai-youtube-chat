@@ -2,6 +2,12 @@ export function formatTime(seconds) {
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
 }
 
+export function formatDuration(seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const time = formatTime(seconds % 3600);
+  return hours ? `${hours}:${time}` : time;
+}
+
 function subtitleTimestamp(seconds) {
   const milliseconds = Math.round(seconds * 1000);
   const hours = Math.floor(milliseconds / 3600000);
@@ -33,9 +39,9 @@ export function formatTranscript(segments, withTimestamps) {
 }
 
 export function parseTime(value) {
-  if (!/^\d{1,3}:[0-5]\d$/.test(value)) return null;
-  const [minutes, seconds] = value.split(':').map(Number);
-  return minutes * 60 + seconds;
+  if (!/^(?:\d{1,3}:[0-5]\d|\d{1,3}):[0-5]\d$/.test(value)) return null;
+  const [seconds, minutes, hours = 0] = value.split(':').map(Number).reverse();
+  return hours * 3600 + minutes * 60 + seconds;
 }
 
 export function youtubeId(value) {
@@ -55,6 +61,29 @@ const subtitleLanguages = new Intl.DisplayNames('es', { type: 'language', fallba
 
 export function subtitleLanguageCode(language, kind) {
   return kind === 'automatic' ? language.replace(/-orig$/, '') : language;
+}
+
+export function subtitleWordCounts(segments, language) {
+  let segmenter;
+  if (Intl.Segmenter) {
+    try {
+      segmenter = new Intl.Segmenter(language, { granularity: 'word' });
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+    }
+  }
+  return segments.map(({ start, end, text }) => {
+    const words = segmenter
+      ? Array.from(segmenter.segment(text)).filter(part => part.isWordLike).length
+      : text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’][\p{L}\p{M}\p{N}]+)*/gu)?.length ?? 0;
+    return { start, end, words };
+  });
+}
+
+export function wordsInRange(subtitles, start, end) {
+  return subtitles.reduce((total, cue) =>
+    cue.start >= start && cue.end <= end ? total + cue.words : total, 0);
 }
 
 export function subtitleTrackLabel(language, kind) {

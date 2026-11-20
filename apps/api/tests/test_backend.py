@@ -29,9 +29,10 @@ ORIGIN = "http://localhost:5173"
 VIDEO = "abcdefghijk"
 CHANNEL_ID = "UC" + "a" * 22
 CHANNEL_CONTEXT = {"channel_name": "Canal de prueba", "channel_description": "Divulgación científica"}
+VIDEO_DESCRIPTION = "Descripción del vídeo\nUna segunda línea."
 SOURCE = {
     "video_id": VIDEO, "title": "Vídeo de prueba", "duration": 20, "language": "es",
-    "kind": "manual", "version": "a" * 64,
+    "kind": "manual", "version": "a" * 64, "video_description": VIDEO_DESCRIPTION,
     **CHANNEL_CONTEXT,
     "segments": [
         {"id": 1, "start": 0, "end": 5, "text": "Contenido permitido"},
@@ -116,9 +117,10 @@ def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypa
             if not channel_available:
                 raise subprocess.TimeoutExpired("yt-dlp", timeout)
             return {"channel_id": CHANNEL_ID, "description": CHANNEL_CONTEXT["channel_description"]}
+        assert "title,description,channel" in options[-1]
         return {"formats": [], "video": {
             "id": VIDEO, "title": SOURCE["title"], "duration": 20, "channel_id": CHANNEL_ID,
-            "channel": CHANNEL_CONTEXT["channel_name"], "description": "Descripción del vídeo",
+            "channel": CHANNEL_CONTEXT["channel_name"], "description": f"\n{VIDEO_DESCRIPTION}\x00\n",
             "subtitles": {"es": [{"ext": "json3", "url": "https://www.youtube.com/api/timedtext?lang=es"}]},
         }}
 
@@ -130,6 +132,7 @@ def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypa
     monkeypatch.setattr(transcripts, "download_track", download)
     source = transcripts.load_transcript(VIDEO)
     assert source["channel_name"] == CHANNEL_CONTEXT["channel_name"]
+    assert source["video_description"] == VIDEO_DESCRIPTION
     expected = CHANNEL_CONTEXT["channel_description"] if channel_available else None
     assert source.get("channel_description") == expected
 
@@ -255,7 +258,10 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     def create(client):
         result = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"})
         assert result.status_code == 201, result.text
-        return result.json()["id"]
+        chat = result.json()
+        assert chat["channel_name"] == CHANNEL_CONTEXT["channel_name"]
+        assert chat["video_description"] == VIDEO_DESCRIPTION
+        return chat["id"]
 
     chat = create(first)
     second_chat = create(second)
@@ -264,7 +270,9 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     assert second.get(f"{base}/transcript").status_code == 404
     tags = first.put(f"{base}/tags", json={"tags": ["Ciencia", "Inglés", "ciencia"]}).json()["tags"]
     assert len(tags) == 2
-    assert len(first.get("/api/chats", params={"tag_id": tags[0]["id"]}).json()["items"]) == 1
+    items = first.get("/api/chats", params={"tag_id": tags[0]["id"]}).json()["items"]
+    assert len(items) == 1
+    assert items[0]["video_description"] == VIDEO_DESCRIPTION
 
     range_response = first.patch(f"{base}/range", json={"start": 0, "end": 5})
     version = range_response.json()["context_version"]
@@ -292,6 +300,8 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
             try:
                 assert entered.wait(5)
                 assert first.get(f"{base}/operations/{body['operation_id']}").status_code == 202
+                pending_turn = first.get(f"{base}/turns").json()["items"][0]
+                assert first.delete(f"{base}/turns/{pending_turn['id']}").status_code == 409
                 assert first.post(f"{base}/turns", json=body).status_code == 202
                 assert first.patch(f"{base}/range", json={"start": 0, "end": 15}).status_code == 409
             finally:
@@ -329,6 +339,64 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     old_session = first.cookies.get(auth.SESSION_COOKIE)
     assert first.post("/api/auth/logout").status_code == 204
     assert first.get("/api/auth/me", headers={"Cookie": f"{auth.SESSION_COOKIE}={old_session}"}).status_code == 401
+
+
+def test_deleting_one_turn_preserves_the_other_turn_and_the_saved_prompt(postgres, monkeypatch):
+    monkeypatch.setattr(chats, "load_transcript", lambda _: SOURCE)
+    monkeypatch.setattr(turns, "generate", lambda *_: ModelReply(
+        answer="Respuesta [1]", citations=[1], insufficient_evidence=False,
+    ))
+    client = login_client(monkeypatch, "owner")
+    other = login_client(monkeypatch, "another-account")
+    url = {"url": f"https://youtu.be/{VIDEO}"}
+    chat = client.post("/api/chats", json=url).json()
+    other_chat = other.post("/api/chats", json=url).json()
+    prompt = client.post("/api/prompts", json={"title": "Resumen", "instructions": "Resume el tramo"}).json()
+    path = f"/api/chats/{chat['id']}"
+    version = chat["context_version"]
+    body = {"context_version": version, "operation_id": str(uuid4()), "prompt_id": prompt["id"]}
+    removed = client.post(f"{path}/turns", json=body).json()
+    kept = client.post(f"{path}/turns", json={"context_version": version, "operation_id": str(uuid4()),
+                                             "question": "Otra pregunta"}).json()
+    target = f"{path}/turns/{removed['id']}"
+    assert other.delete(target).status_code == 404
+    assert other.delete(f"/api/chats/{other_chat['id']}/turns/{removed['id']}").status_code == 204
+    assert client.get(f"{path}/turns").json()["items"] == [kept, removed]
+    assert client.delete(target).status_code == 204
+    assert client.delete(target).status_code == 204
+    assert client.get(f"{path}/turns").json()["items"] == [kept]
+    assert client.get(path).json()["context_version"] == version
+    assert client.get(f"/api/prompts/{prompt['id']}").json() == prompt
+    assert client.get(f"{path}/operations/{body['operation_id']}").status_code == 410
+    assert client.post(f"{path}/turns", json=body).status_code == 410
+
+
+def test_opening_saved_chat_recovers_missing_video_metadata(postgres, monkeypatch):
+    legacy = {key: value for key, value in SOURCE.items() if key not in {"channel_name", "video_description"}}
+    monkeypatch.setattr(chats, "load_transcript", lambda _: legacy)
+    client = login_client(monkeypatch, "legacy-owner")
+    other = login_client(monkeypatch, "other-account")
+    original = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"}).json()
+    path = f"/api/chats/{original['id']}"
+    assert original["video_description"] is None
+
+    def metadata(identifier, _timeout):
+        assert identifier == VIDEO
+        return {"description": f"\n{VIDEO_DESCRIPTION}\n", "uploader": CHANNEL_CONTEXT["channel_name"]}
+
+    monkeypatch.setattr(transcripts, "video_metadata", metadata)
+    params = {"include_video_metadata": "true"}
+    assert other.get(f"{path}/subtitles", params=params).status_code == 404
+    assert client.get(f"{path}/subtitles").json() == []
+    assert client.get(path).json()["video_description"] is None
+
+    response = client.get(f"{path}/subtitles", params=params)
+    assert response.json() == {"tracks": [], "video_description": VIDEO_DESCRIPTION,
+                               "channel_name": CHANNEL_CONTEXT["channel_name"]}
+    assert client.get("/api/chats").json()["items"] == [{
+        **original, "video_description": VIDEO_DESCRIPTION, "channel_name": CHANNEL_CONTEXT["channel_name"],
+    }]
+    assert client.get(f"{path}/transcript").json()["segments"] == SOURCE["segments"]
 
 
 def test_switching_subtitles_preserves_range_and_previous_turn_source(postgres, monkeypatch):

@@ -40,4 +40,18 @@ npm run dev
 
 Abre [http://localhost:5173](http://localhost:5173). Para comprobar que la API tiene acceso a PostgreSQL a través de Vite, abre [http://localhost:5173/api/ready](http://localhost:5173/api/ready).
 
+### Acceder desde otro dispositivo de la red local
+
+Mantén FastAPI en `127.0.0.1:8001`. Vite reenvía las peticiones a `/api` desde el mismo equipo. Arranca el frontend desde `apps/web` con este comando en lugar de `npm run dev`.
+
+```sh
+npm exec -- vite --host 0.0.0.0 --port 5173 --strictPort
+```
+
+Desde un móvil u otro equipo de la misma red, abre `http://IP-DEL-ORDENADOR:5173`, por ejemplo `http://192.168.1.50:5173`. Añade `/api/health` a la URL para comprobar que el frontend también llega a FastAPI.
+
+Para iniciar sesión con Google desde la red local, sirve el frontend y `/api` bajo un mismo nombre de dominio con HTTPS. Configura ese origen exacto, con el puerto si corresponde, en `WEB_ORIGIN` en `apps/api/.env` y en **Orígenes autorizados de JavaScript** del cliente de Google. La IP de la red por HTTP sirve para comprobar la conexión. [Reglas de Google para los orígenes](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow#javascript-origin-validation-rules)
+
+También puedes usar un túnel HTTPS para probar el inicio de sesión desde el móvil. [Guía de ngrok](docs/guides/ngrok-mobile-access.md)
+
 Consulta el [índice de documentación](docs/README.md) para conocer la arquitectura y el plan de despliegue.

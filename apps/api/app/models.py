@@ -42,6 +42,7 @@ class Source(Base):
     language: Mapped[str] = mapped_column(String(50))
     kind: Mapped[str] = mapped_column(String(10))
     title: Mapped[str] = mapped_column(String(500))
+    video_description: Mapped[str | None] = mapped_column(String(5000))
     channel_name: Mapped[str | None] = mapped_column(String(500))
     channel_description: Mapped[str | None] = mapped_column(String(1000))
     duration: Mapped[float]

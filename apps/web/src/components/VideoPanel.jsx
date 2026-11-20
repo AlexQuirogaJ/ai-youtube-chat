@@ -1,10 +1,27 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, ExternalLink, FileText, Info, Link, Play, RotateCcw, SlidersHorizontal, Tag } from 'lucide-react';
+import { ChevronDown, Clock, Download, ExternalLink, FileText, Link, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Tag } from 'lucide-react';
 import YouTubePlayer from './YouTubePlayer.jsx';
+import VideoDescription from './VideoDescription.jsx';
+import WordCount from './WordCount.jsx';
 import { errorMessage } from '../lib/api.js';
-import { formatTime, parseTime, subtitleLanguageCode, subtitleTrackLabel } from '../lib/video.js';
+import { formatDuration, parseTime, subtitleLanguageCode, subtitleTrackLabel } from '../lib/video.js';
 
-function TimeField({ label, value, min, max, step, onChange, disabled }) {
+const stepUnits = {
+  seconds: { label: 'Segundos', name: 'segundo', symbol: 's', seconds: 1 },
+  minutes: { label: 'Minutos', name: 'minuto', symbol: 'min', seconds: 60 },
+  hours: { label: 'Horas', name: 'hora', symbol: 'h', seconds: 3600 },
+};
+
+function TimeAdjustButton({ label, amount, direction, onAdjust, disabled }) {
+  const increase = direction > 0;
+  const Icon = increase ? Plus : Minus;
+  return <button className="time-adjust" type="button" disabled={disabled}
+    aria-label={`${increase ? 'Aumentar' : 'Reducir'} ${label} ${amount}`} onClick={() => onAdjust(direction)}>
+    <Icon size={16} aria-hidden="true" />
+  </button>;
+}
+
+function TimeField({ className, label, value, min, max, step, stepLabel, onChange, disabled }) {
   const id = useId();
   const [edit, setEdit] = useState(null);
   const draft = edit?.original === value ? edit : null;
@@ -17,17 +34,20 @@ function TimeField({ label, value, min, max, step, onChange, disabled }) {
     setEdit(valid ? null : { ...draft, error: true });
   }
 
-  function adjust(seconds) {
-    const next = Math.max(min, Math.min(max, value + seconds));
+  function adjust(direction) {
+    const next = Math.max(min, Math.min(max, value + direction * step));
     if (next !== value) onChange(next);
     setEdit(null);
   }
 
-  return <div className="time-field">
+  return <div className={`time-field ${className}`}>
     <label htmlFor={id}>{label}</label>
     <div className="time-spinner">
-      <input id={id} disabled={disabled} aria-invalid={draft?.error} aria-label={`${label} del tramo (minutos:segundos)`}
-        value={draft?.text ?? formatTime(value)}
+      <TimeAdjustButton label={label.toLowerCase()} amount={stepLabel} direction={-1}
+        onAdjust={adjust} disabled={disabled || value <= min} />
+      <input id={id} disabled={disabled} aria-invalid={draft?.error}
+        aria-label={`${label} del tramo (minutos:segundos u horas:minutos:segundos)`}
+        value={draft?.text ?? formatDuration(value)}
         onChange={event => setEdit({ original: value, text: event.target.value })} onBlur={commit}
         onKeyDown={event => {
           if (event.key === 'Enter') {
@@ -36,26 +56,31 @@ function TimeField({ label, value, min, max, step, onChange, disabled }) {
           }
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
             event.preventDefault();
-            adjust(event.key === 'ArrowUp' ? step : -step);
+            adjust(event.key === 'ArrowUp' ? 1 : -1);
           }
         }} />
-      <div className="time-spinner-buttons">
-        <button type="button" aria-label={`Aumentar ${label.toLowerCase()} ${step} segundos`}
-          disabled={disabled || value >= max} onClick={() => adjust(step)}><ChevronUp size={14} aria-hidden="true" /></button>
-        <button type="button" aria-label={`Reducir ${label.toLowerCase()} ${step} segundos`}
-          disabled={disabled || value <= min} onClick={() => adjust(-step)}><ChevronDown size={14} aria-hidden="true" /></button>
-      </div>
+      <TimeAdjustButton label={label.toLowerCase()} amount={stepLabel} direction={1}
+        onAdjust={adjust} disabled={disabled || value >= max} />
     </div>
-    {draft?.error && <small role="alert">Revisa el tiempo (mm:ss).</small>}
+    {draft?.error && <small role="alert">Revisa el tiempo (mm:ss o h:mm:ss).</small>}
   </div>;
 }
 
-function RangePanel({ chat, draft, error, onRange, onRetry, disabled, playbackTime }) {
+function RangePanel({ chat, draft, error, onRange, onRetry, disabled, playbackTime, wordCount }) {
   const stepId = useId();
   const [step, setStep] = useState(10);
+  const [stepUnit, setStepUnit] = useState('seconds');
   const [stepInput, setStepInput] = useState(null);
   const { duration } = chat;
   const { start, end } = draft ?? chat;
+  const unit = stepUnits[stepUnit];
+  const stepSeconds = Math.min(duration, step * unit.seconds);
+  const stepLabel = `${step} ${unit.name}${step === 1 ? '' : 's'}`;
+  function adjustStep(direction) {
+    setStep(value => value + direction);
+    setStepInput(null);
+  }
+
   function updateTime(side, value) {
     if (value < 0 || value > duration || (side === 'start' ? value >= end : value <= start)) return false;
     onRange(side === 'start' ? value : start, side === 'end' ? value : end);
@@ -83,23 +108,46 @@ function RangePanel({ chat, draft, error, onRange, onRetry, disabled, playbackTi
         onChange={event => updateTime('end', Math.min(duration, Math.max(Math.round(Number(event.target.value)), minEnd)))} />
     </div>
     <div className="range-fields">
-      <div className="time-field range-step">
-        <label htmlFor={stepId}>Paso (s)</label>
-        <input id={stepId} type="number" min="1" step="1" value={stepInput ?? step} disabled={disabled}
-          onChange={event => {
-            const { value, valueAsNumber } = event.currentTarget;
-            setStepInput(value);
-            if (Number.isSafeInteger(valueAsNumber) && valueAsNumber >= 1) setStep(valueAsNumber);
-          }} onBlur={() => setStepInput(null)} />
-      </div>
-      <TimeField label="Inicio" value={start} min={0} max={maxStart} step={step}
+      <TimeField className="range-start" label="Inicio" value={start} min={0} max={maxStart} step={stepSeconds} stepLabel={stepLabel}
         disabled={disabled} onChange={value => updateTime('start', value)} />
       <div className="range-value current-time" title="Posición actual del vídeo"><span>Actual</span><strong className="badge">
-        {playbackTime === null ? '—' : formatTime(playbackTime)}
+        {playbackTime === null ? '—' : formatDuration(playbackTime)}
       </strong></div>
-      <TimeField label="Fin" value={end} min={minEnd} max={duration} step={step}
+      <TimeField className="range-end" label="Fin" value={end} min={minEnd} max={duration} step={stepSeconds} stepLabel={stepLabel}
         disabled={disabled} onChange={value => updateTime('end', value)} />
-      <div className="range-value"><span>Duración</span><strong className="badge">{formatTime(end - start)}</strong></div>
+    </div>
+    <div className="range-options">
+      <div className="time-field range-step">
+        <label htmlFor={stepId}>Paso</label>
+        <div className="time-spinner range-step-control">
+          <TimeAdjustButton label="paso" amount={`1 ${unit.name}`} direction={-1}
+            onAdjust={adjustStep} disabled={disabled || step <= 1} />
+          <input id={stepId} type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" value={stepInput ?? step}
+            disabled={disabled} aria-label={`Paso en ${unit.name}s`} onChange={event => {
+              const { value, valueAsNumber } = event.currentTarget;
+              setStepInput(value);
+              if (Number.isSafeInteger(valueAsNumber) && valueAsNumber >= 1) setStep(valueAsNumber);
+            }} onBlur={() => setStepInput(null)} />
+          <TimeAdjustButton label="paso" amount={`1 ${unit.name}`} direction={1}
+            onAdjust={adjustStep} disabled={disabled || step >= Number.MAX_SAFE_INTEGER} />
+          <div className="range-step-unit">
+            <span aria-hidden="true">{unit.symbol}</span><ChevronDown size={10} aria-hidden="true" />
+            <select aria-label="Unidad del paso" value={stepUnit} disabled={disabled} onChange={event => setStepUnit(event.target.value)}>
+              {Object.entries(stepUnits).map(([value, option]) => <option key={value} value={value}>{option.label}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+      <div className="range-metrics">
+        <div className="range-value range-words" title="Número de palabras en los subtítulos completos del tramo">
+          <FileText size={18} aria-hidden="true" />
+          <div className="range-stat"><span>Palabras</span><WordCount {...wordCount} /></div>
+        </div>
+        <div className="range-value range-duration">
+          <Clock size={18} aria-hidden="true" />
+          <div className="range-stat"><span>Duración</span><strong>{formatDuration(end - start)}</strong></div>
+        </div>
+      </div>
     </div>
     {error && <div className="range-error">
       <p className="field-error" role="alert">{error}</p>
@@ -145,23 +193,25 @@ function InfoTooltip({ children, content, label, placement = 'end' }) {
   </span>;
 }
 
-function SubtitlePicker({ chat, api, disabled, saving, error, onChange }) {
+function SubtitlePicker({ chat, api, disabled, saving, error, onChange, onVideoMetadata }) {
   const id = useId();
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const { id: chatId, subtitleTracks } = chat;
+  const { id: chatId, videoId, subtitleTracks } = chat;
 
   useEffect(() => {
     if (subtitleTracks) return;
     const controller = new AbortController();
     const { signal } = controller;
-    api(`/chats/${chatId}/subtitles`, { signal }).then(tracks => {
-      if (!signal.aborted) setResult({ tracks });
+    api(`/chats/${chatId}/subtitles?include_video_metadata=true`, { signal }).then(data => {
+      if (signal.aborted) return;
+      setResult({ tracks: Array.isArray(data) ? data : data.tracks });
+      if (!Array.isArray(data)) onVideoMetadata(videoId, data);
     }).catch(failure => {
       if (!signal.aborted) setResult({ error: errorMessage(failure) });
     });
     return () => controller.abort();
-  }, [api, chatId, subtitleTracks, attempt]);
+  }, [api, chatId, videoId, subtitleTracks, onVideoMetadata, attempt]);
 
   const active = { language: subtitleLanguageCode(chat.language, chat.subtitleKind), kind: chat.subtitleKind };
   const trackKey = track => `${track.kind}:${track.language}`;
@@ -193,13 +243,14 @@ function SubtitlePicker({ chat, api, disabled, saving, error, onChange }) {
 }
 
 export default function VideoPanel({ chat, url, setUrl, onLoad, urlError, loading, busy, rangeDraft, rangeError,
-  onRange, onRangeRetry, rangeDisabled, subtitlesDisabled, subtitlesSaving, subtitleError, onSubtitles, onTranscript, seek, api }) {
+  onRange, onRangeRetry, rangeDisabled, subtitlesDisabled, subtitlesSaving, subtitleError, onSubtitles, onVideoMetadata,
+  onTranscript, seek, api, wordCount }) {
   const [playback, setPlayback] = useState(null);
   const trackTime = useCallback((request, seconds) => {
     setPlayback(previous => previous?.request === request && previous.seconds === seconds ? previous : { request, seconds });
   }, []);
   const playbackTime = playback && playback.request === seek ? playback.seconds : null;
-  return <section className="video-panel" aria-label="Vídeo y selección de tramo">
+  return <section id="video-panel" className="video-panel" aria-label="Vídeo y selección de tramo">
     {!chat && <form className="url-form" onSubmit={onLoad}>
       <div className="url-label">
         <label htmlFor="video-url">URL de YouTube</label>
@@ -216,25 +267,26 @@ export default function VideoPanel({ chat, url, setUrl, onLoad, urlError, loadin
       : <div className="video-content">
         <div className="video-meta">
           <h1>{chat.title}</h1>
-          <div className="video-duration">
-            <p>Duración <strong>{formatTime(chat.duration)}</strong></p>
-            <InfoTooltip placement="start" label="Información de los subtítulos" content={subtitleTrackLabel(chat.language, chat.subtitleKind)}>
-              <Info size={17} aria-hidden="true" />
-            </InfoTooltip>
-            <div className="video-tags" role="group" aria-label="Etiquetas del vídeo">
-              {(chat.tags.length ? chat.tags : ['Sin etiqueta']).map(tag => <span className="tag" key={tag}>
-                <Tag size={12} aria-hidden="true" />{tag}
-              </span>)}
-            </div>
+          <div className="video-metadata-row">
+            {chat.channelName && <p className="video-channel">{chat.channelName}</p>}
+            <p className="video-duration">
+              <Clock size={15} aria-hidden="true" />
+              <span>Duración</span>{' '}<strong>{formatDuration(chat.duration)}</strong>
+            </p>
+          </div>
+          <div className="video-tags" role="group" aria-label="Etiquetas del vídeo">
+            {(chat.tags.length ? chat.tags : ['Sin etiqueta']).map(tag => <span className="tag" key={tag}>
+              <Tag size={12} aria-hidden="true" />{tag}
+            </span>)}
           </div>
         </div>
         <div className="video-player">
           <YouTubePlayer videoId={chat.videoId} title={chat.title} seek={seek} onTime={trackTime} />
         </div>
         <RangePanel chat={chat} draft={rangeDraft} error={rangeError} onRange={onRange} onRetry={onRangeRetry}
-          disabled={rangeDisabled} playbackTime={playbackTime} />
+          disabled={rangeDisabled} playbackTime={playbackTime} wordCount={wordCount} />
         <SubtitlePicker chat={chat} api={api} disabled={subtitlesDisabled} saving={subtitlesSaving}
-          error={subtitleError} onChange={onSubtitles} />
+          error={subtitleError} onChange={onSubtitles} onVideoMetadata={onVideoMetadata} />
         <div className="video-footer video-links">
           <a className="secondary" href={`https://www.youtube.com/watch?v=${chat.videoId}&t=${Math.floor(seek?.seconds ?? 0)}s`}
             target="_blank" rel="noopener">YouTube <ExternalLink size={13} /></a>
@@ -242,6 +294,7 @@ export default function VideoPanel({ chat, url, setUrl, onLoad, urlError, loadin
             <FileText size={15} aria-hidden="true" />Obtener transcripción
           </button>
         </div>
+        {chat.videoDescription && <VideoDescription description={chat.videoDescription} />}
       </div>}
   </section>;
 }

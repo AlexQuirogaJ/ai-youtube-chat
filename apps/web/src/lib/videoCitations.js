@@ -1,4 +1,4 @@
-import { formatTime } from './video.js';
+import { formatDuration } from './video.js';
 
 const citationGroup = /\[\d+(?:\s*,\s*\d+)*\]/g;
 const literalElements = new Set(['a', 'code', 'pre']);
@@ -24,7 +24,7 @@ export function rehypeVideoCitations(citations) {
             type: 'element',
             tagName: 'video-citation',
             properties: { 'data-seconds': seconds },
-            children: [{ type: 'text', value: formatTime(seconds) }],
+            children: [{ type: 'text', value: formatDuration(seconds) }],
           });
           offset = index + identifier[0].length;
         }

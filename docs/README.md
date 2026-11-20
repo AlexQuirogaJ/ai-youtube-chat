@@ -6,6 +6,8 @@
 
 [Comandos para ejecutar YT Chat en local](../README.md#ejecutar-en-local).
 
+[Probar YT Chat desde el móvil con ngrok](guides/ngrok-mobile-access.md).
+
 [Guía paso a paso para desplegar YT Chat en AWS](guides/aws-deployment.md).
 
 [Guía paso a paso para desplegar YT Chat desde la consola de AWS](guides/aws-console-deployment.md).
@@ -41,6 +43,7 @@ docs/
 │   ├── aws-console-deployment.md
 │   ├── aws-deployment.md
 │   ├── google-sign-in-local.md
+│   ├── ngrok-mobile-access.md
 │   └── postgresql-connection.md
 └── planning/
     ├── README.md

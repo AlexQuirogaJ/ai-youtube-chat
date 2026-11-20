@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 from pydantic import Field, model_validator
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import defer
 
@@ -106,6 +106,14 @@ def list_turns(chat_id: UUID, account: CurrentAccount, limit: PageLimit = 30, of
                           .where(Turn.chat_id == chat.id)
                           .order_by(Turn.created_at.desc(), Turn.id.desc()).limit(limit + 1).offset(offset))
         return page([show_turn(turn, source) for turn, source in turns], limit, offset)
+
+
+@router.delete("/chats/{chat_id}/turns/{turn_id}", status_code=204)
+def delete_turn(chat_id: UUID, turn_id: UUID, account: CurrentAccount):
+    with db_session() as db, db.begin():
+        chat, _ = owned_chat(db, account.id, chat_id, lock=True)
+        ensure_idle(db, chat.id)
+        db.execute(delete(Turn).where(Turn.chat_id == chat.id, Turn.id == turn_id))
 
 
 @router.get("/chats/{chat_id}/operations/{operation_id}")

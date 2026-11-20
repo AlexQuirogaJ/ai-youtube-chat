@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ChevronDown, LogOut, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { ChevronDown, CirclePlay, LogOut, MessageCircle, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import brandLogo from '../assets/yt-chat-logo.svg?no-inline';
 import ChatDivider from './ChatDivider.jsx';
 import Sidebar from './Sidebar.jsx';
@@ -9,6 +9,7 @@ import Modal from './Modal.jsx';
 import PromptsDialog from './PromptsDialog.jsx';
 import TranscriptDialog from './TranscriptDialog.jsx';
 import { chatFromApi, errorMessage, list, request, sendTurn } from '../lib/api.js';
+import { subtitleLanguageCode, subtitleWordCounts, wordsInRange } from '../lib/video.js';
 
 export default function Workspace({ account, onSessionEnd }) {
   const [chats, setChats] = useState([]);
@@ -16,6 +17,7 @@ export default function Workspace({ account, onSessionEnd }) {
   const [activeId, setActiveId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1100);
   const [chatVisible, setChatVisible] = useState(true);
+  const [mobileView, setMobileView] = useState('video');
   const [chatShare, setChatShare] = useState(49);
   const [url, setUrl] = useState('');
   const [urlError, setUrlError] = useState('');
@@ -31,15 +33,26 @@ export default function Workspace({ account, onSessionEnd }) {
   const [rangeDraft, setRangeDraft] = useState(null);
   const [rangeFailure, setRangeFailure] = useState(null);
   const [subtitleError, setSubtitleError] = useState('');
+  const [transcriptAttempt, setTranscriptAttempt] = useState(0);
+  const [transcriptResult, setTranscriptResult] = useState(null);
   const mutation = useRef(false);
   const profileRef = useRef(null);
   const promptSelection = useRef(null);
   const historyToggleRef = useRef(null);
+  const mobileHistoryToggleRef = useRef(null);
   const chatToggleRef = useRef(null);
 
   const minChatShare = sidebarOpen ? 40 : 30;
   const visibleChatShare = Math.max(minChatShare, chatShare);
   const chat = chats.find(item => item.id === activeId);
+  const chatId = chat?.id;
+  const selectedRange = chat ? rangeDraft ?? chat : null;
+  const { start, end } = selectedRange ?? {};
+  const transcriptKey = JSON.stringify([chatId, chat?.sourceVersion, chat?.language, chat?.subtitleKind, transcriptAttempt]);
+  const transcript = transcriptResult?.key === transcriptKey ? transcriptResult : null;
+  const subtitles = transcript?.subtitles;
+  const count = useMemo(() => subtitles ? wordsInRange(subtitles, start, end) : null, [subtitles, start, end]);
+  const wordCount = { count, error: transcript?.error, onRetry: () => setTranscriptAttempt(attempt => attempt + 1) };
   const detail = conversation?.id === activeId ? conversation : null;
   const turns = detail?.turns ?? [];
   const pendingOperation = turns.find(turn => turn.status === 'pending')?.operation_id;
@@ -57,6 +70,29 @@ export default function Workspace({ account, onSessionEnd }) {
       throw error;
     }
   }, [account, onSessionEnd]);
+
+  useEffect(() => {
+    if (!chatId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api(`/chats/${chatId}/transcript`, { signal }).then(data => {
+      if (!signal.aborted) {
+        const language = subtitleLanguageCode(data.language, data.subtitle_kind);
+        setTranscriptResult({ key: transcriptKey, subtitles: subtitleWordCounts(data.segments, language) });
+      }
+    }).catch(error => {
+      if (!signal.aborted) setTranscriptResult({ key: transcriptKey, error: errorMessage(error) });
+    });
+    return () => controller.abort();
+  }, [api, chatId, transcriptKey]);
+
+  const closeHistory = useCallback(() => {
+    setSidebarOpen(false);
+    requestAnimationFrame(() => {
+      const toggle = window.matchMedia('(max-width: 760px)').matches ? mobileHistoryToggleRef : historyToggleRef;
+      toggle.current?.focus();
+    });
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -124,9 +160,10 @@ export default function Workspace({ account, onSessionEnd }) {
       if (event.key === 'Escape') {
         setProfile(false);
         if (window.innerWidth < 1100 && sidebarOpen) {
-          setSidebarOpen(false);
-          if (document.getElementById('video-history')?.contains(document.activeElement)) {
-            historyToggleRef.current?.focus();
+          if (historyToggleRef.current === document.activeElement || document.getElementById('video-history')?.contains(document.activeElement)) {
+            closeHistory();
+          } else {
+            setSidebarOpen(false);
           }
         }
       }
@@ -137,7 +174,7 @@ export default function Workspace({ account, onSessionEnd }) {
       document.removeEventListener('pointerdown', close);
       document.removeEventListener('keydown', escape);
     };
-  }, [sidebarOpen]);
+  }, [sidebarOpen, closeHistory]);
 
   async function run(action, task, report = setNotice) {
     if (mutation.current) return false;
@@ -159,6 +196,7 @@ export default function Workspace({ account, onSessionEnd }) {
 
   function selectChat(item) {
     if ((item?.id ?? null) !== activeId) {
+      setMobileView('video');
       setConversation(null);
       setRangeDraft(null);
       setRangeFailure(null);
@@ -169,18 +207,32 @@ export default function Workspace({ account, onSessionEnd }) {
     setSeek(null);
     setUrlError('');
     if (window.innerWidth < 1100 && sidebarOpen) {
-      setSidebarOpen(false);
-      historyToggleRef.current?.focus();
+      closeHistory();
     }
   }
 
   function storeChat(data) {
     const item = chatFromApi(data);
-    setChats(items => [{
-      ...item, subtitleTracks: item.subtitleTracks ?? items.find(previous => previous.id === item.id)?.subtitleTracks,
-    }, ...items.filter(previous => previous.id !== item.id)]);
+    setChats(items => {
+      const previous = items.find(chat => chat.id === item.id);
+      return [{
+        ...item,
+        subtitleTracks: item.subtitleTracks ?? previous?.subtitleTracks,
+        channelName: item.channelName ?? previous?.channelName,
+        videoDescription: item.videoDescription ?? previous?.videoDescription,
+      }, ...items.filter(chat => chat.id !== item.id)];
+    });
     return item;
   }
+
+  const fillVideoMetadata = useCallback((videoId, { channel_name, video_description }) => {
+    if (!channel_name && !video_description) return;
+    setChats(items => items.map(item => item.videoId === videoId ? {
+      ...item,
+      channelName: item.channelName ?? channel_name,
+      videoDescription: item.videoDescription ?? video_description,
+    } : item));
+  }, []);
 
   function loadVideo(event) {
     event.preventDefault();
@@ -228,6 +280,7 @@ export default function Workspace({ account, onSessionEnd }) {
 
   function send(question, prompt, operationId, allowExternalKnowledge) {
     return run('turn', async () => {
+      setMobileView('chat');
       const path = `/chats/${chat.id}`;
       let turn;
       try {
@@ -267,6 +320,17 @@ export default function Workspace({ account, onSessionEnd }) {
     });
   }
 
+  function confirmTurnDeletion() {
+    const { chatId, turnId } = modal;
+    void run('delete-turn', async () => {
+      await api(`/chats/${chatId}/turns/${turnId}`, { method: 'DELETE' });
+      setConversation(current => current?.id === chatId && current.turns
+        ? { ...current, turns: current.turns.filter(turn => turn.id !== turnId) }
+        : current);
+      setModal(null);
+    });
+  }
+
   function saveTags(event) {
     event.preventDefault();
     const tags = new FormData(event.currentTarget).get('tags').split('\n').map(tag => tag.trim()).filter(Boolean);
@@ -299,7 +363,11 @@ export default function Workspace({ account, onSessionEnd }) {
   }
 
   function seekTo(seconds) {
+    setMobileView('video');
     setSeek(previous => ({ seconds, revision: (previous?.revision ?? 0) + 1 }));
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      requestAnimationFrame(() => document.getElementById('video-panel')?.scrollTo(0, 0));
+    }
   }
 
   const closeModal = () => { if (!mutation.current) setModal(null); };
@@ -320,6 +388,21 @@ export default function Workspace({ account, onSessionEnd }) {
   >
     {chatVisible ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
   </button>;
+  const mobileNavigation = <div className="mobile-composer-navigation">
+    <button ref={mobileHistoryToggleRef} className="secondary mobile-history-toggle" type="button"
+      aria-label="Abrir historial" title="Abrir historial" aria-controls="video-history" aria-expanded={sidebarOpen}
+      onClick={() => {
+        setSidebarOpen(true);
+        requestAnimationFrame(() => historyToggleRef.current?.focus());
+      }}><PanelLeftOpen size={19} aria-hidden="true" /></button>
+    <div className="mobile-view-toggle" role="group" aria-label="Vista del espacio de trabajo">
+      <button className="secondary" type="button" aria-label="Vídeo" title="Vídeo" aria-controls="video-panel"
+        aria-pressed={mobileView === 'video'} onClick={() => setMobileView('video')}><CirclePlay size={18} aria-hidden="true" /></button>
+      <button className="secondary" type="button" aria-label="Chat" title="Chat" aria-controls="chat-messages"
+        aria-pressed={mobileView === 'chat'} disabled={!chat}
+        onClick={() => setMobileView('chat')}><MessageCircle size={18} aria-hidden="true" /></button>
+    </div>
+  </div>;
 
   return <div className="app-shell">
     <header className="app-header">
@@ -336,34 +419,45 @@ export default function Workspace({ account, onSessionEnd }) {
       <p className="field-error" role="alert">{history.message}</p>
       <button className="secondary" onClick={() => { setHistory({ status: 'loading' }); setHistoryAttempt(value => value + 1); }}>Reintentar</button>
     </main>}
-    {history.status === 'ready' && <div className={`workspace ${!chatVisible ? 'chat-hidden' : ''} ${!sidebarOpen ? 'history-collapsed' : ''}`}>
+    {history.status === 'ready' && <div className={`workspace ${!chatVisible ? 'chat-hidden' : ''}`}>
       <Sidebar chats={chats} activeId={activeId} open={sidebarOpen} busy={Boolean(busy) || rangeSaving}
-        toggleRef={historyToggleRef} onToggle={() => setSidebarOpen(open => !open)}
-        onClose={() => { setSidebarOpen(false); historyToggleRef.current?.focus(); }}
+        toggleRef={historyToggleRef} onToggle={() => sidebarOpen ? closeHistory() : setSidebarOpen(true)}
+        onClose={closeHistory}
         onSelect={id => selectChat(chats.find(item => item.id === id))}
         onNew={() => { selectChat(); requestAnimationFrame(() => document.getElementById('video-url')?.focus()); }}
         onAction={(type, item) => { setNotice(''); setModal({ type, chat: item }); }} />
-      <main className="main-panels" style={{ '--chat-share': visibleChatShare / 100 }}>
+      <main className="main-panels" data-mobile-view={mobileView} style={{ '--chat-share': visibleChatShare / 100 }}>
         {!chatVisible && <div className="chat-toggle-overlay">{chatToggle}</div>}
         <VideoPanel key={`video-${activeId ?? 'new'}`} chat={chat} url={url} setUrl={value => { setUrl(value); setUrlError(''); }}
           onLoad={loadVideo} urlError={urlError} loading={busy === 'video'} busy={Boolean(busy)}
           rangeDraft={rangeDraft} rangeError={rangeError} onRange={editRange} onRangeRetry={() => setRangeFailure(null)}
           rangeDisabled={Boolean(busy && busy !== 'range') || pending}
           subtitlesDisabled={Boolean(busy) || pending || rangeSaving} subtitlesSaving={busy === 'subtitles'}
-          subtitleError={subtitleError} onSubtitles={changeSubtitles}
+          subtitleError={subtitleError} onSubtitles={changeSubtitles} onVideoMetadata={fillVideoMetadata}
           onTranscript={() => setModal({ type: 'transcript', chat })}
-          seek={seek} api={api} />
+          seek={seek} api={api} wordCount={wordCount} />
         {chatVisible && <ChatDivider share={visibleChatShare} minShare={minChatShare} onResize={setChatShare} />}
-        <ChatPanel key={`chat-${activeId ?? 'new'}`} chat={chat} turns={turns} turnsError={detail?.error}
+        <ChatPanel key={`chat-${activeId ?? 'new'}`} chat={chat} selectedRange={selectedRange} wordCount={wordCount}
+          turns={turns} turnsError={detail?.error}
           loading={Boolean(chat && !detail)} busy={Boolean(busy)} sending={busy === 'turn'}
           pending={pending} rangeStatus={rangeDraft && (rangeError ? 'Reintenta guardar el tramo para enviar.' : 'Guardando el tramo…')}
           onRetry={() => { setConversation(null); setTurnsAttempt(value => value + 1); }}
-          onClear={() => setModal({ type: 'clear', chat })} hidden={!chatVisible} chatToggle={chatVisible && chatToggle}
-          onSeek={seekTo} prompts={prompts} onOpenPrompts={openPrompts} onSend={send} />
+          onClear={() => setModal({ type: 'clear', chat })}
+          onDeleteTurn={turnId => { setNotice(''); setModal({ type: 'delete-turn', chatId: chat.id, turnId }); }}
+          chatToggle={chatVisible && chatToggle}
+          mobileNavigation={mobileNavigation} onSeek={seekTo} prompts={prompts} onOpenPrompts={openPrompts} onSend={send} />
       </main>
     </div>}
     {notice && !modal && <div className="toast" role="alert"><span>{notice}</span><button className="text-button" onClick={() => setNotice('')}>Cerrar</button></div>}
     {modal?.type === 'prompts' && <PromptsDialog prompts={prompts} initialText={modal.initialText} busy={Boolean(busy)} error={notice} onClose={closeModal} onSave={savePrompt} onDelete={deletePrompt} onSelect={id => { promptSelection.current?.(id); setModal(null); }} />}
+    {modal?.type === 'delete-turn' && <Modal title="¿Eliminar la pregunta y su respuesta?" onClose={closeModal}>
+      <p>Se borrará este intercambio del chat.</p>
+      {notice && <p className="field-error" role="alert">{notice}</p>}
+      <div className="modal-actions">
+        <button className="secondary" disabled={Boolean(busy)} onClick={closeModal}>Cancelar</button>
+        <button className="primary destructive" disabled={Boolean(busy)} onClick={confirmTurnDeletion}>Eliminar</button>
+      </div>
+    </Modal>}
     {['clear', 'delete'].includes(modal?.type) && <Modal title={modal.type === 'clear' ? '¿Limpiar este chat?' : '¿Eliminar esta conversación?'} onClose={closeModal}>
       <p>{modal.type === 'clear' ? 'Se borrarán todos los mensajes de este chat.' : `Se eliminará «${modal.chat.title}» de tu historial.`}</p>
       {notice && <p className="field-error" role="alert">{notice}</p>}

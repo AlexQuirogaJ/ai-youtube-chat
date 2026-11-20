@@ -34,6 +34,7 @@ const messages = {
   global_quota_exhausted: 'Se alcanzó el límite diario de respuestas de la app.',
   user_quota_exhausted: 'Se alcanzó el límite diario de respuestas de tu cuenta.',
   chat_not_found: 'Esta conversación ya no está disponible.',
+  turn_removed: 'La pregunta y su respuesta ya se eliminaron.',
   prompt_not_found: 'Este prompt ya no está disponible.',
 };
 
@@ -53,7 +54,7 @@ export async function request(path, { method = 'GET', body, signal } = {}) {
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     const missingSubtitleRoute = response.status === 404 && data?.detail === 'Not Found'
-      && /^\/chats\/[^/]+\/subtitles(?:\/refresh)?$/.test(path);
+      && /^\/chats\/[^/]+\/subtitles(?:\/refresh)?$/.test(path.split('?')[0]);
     throw Object.assign(new Error('API request failed'), {
       status: response.status,
       code: missingSubtitleRoute ? 'subtitle_api_unavailable' : data?.detail?.code,
@@ -76,8 +77,10 @@ export async function list(api, path, signal) {
 export function chatFromApi(chat) {
   return {
     id: chat.id, videoId: chat.video_id, title: chat.title, duration: chat.duration,
+    channelName: chat.channel_name, videoDescription: chat.video_description,
     start: chat.range.start, end: chat.range.end, contextVersion: chat.context_version,
     tags: chat.tags.map(tag => tag.name), language: chat.language, subtitleKind: chat.subtitle_kind,
+    sourceVersion: chat.source_version,
     subtitleTracks: chat.subtitle_tracks,
   };
 }

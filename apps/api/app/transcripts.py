@@ -182,7 +182,7 @@ def video_metadata(identifier: str, timeout: float) -> dict:
         result = yt_dlp_metadata(
             f"https://www.youtube.com/watch?v={identifier}", timeout,
             "--no-playlist", "--print",
-            '{"video":%(.{id,title,channel,channel_id,uploader,duration,subtitles,automatic_captions,live_status})j,'
+            '{"video":%(.{id,title,description,channel,channel_id,uploader,duration,subtitles,automatic_captions,live_status})j,'
             '"formats":%(formats.:.{language,language_preference}|[])j}',
         )
         metadata = {**result["video"], "formats": result["formats"]}
@@ -207,8 +207,23 @@ def video_metadata(identifier: str, timeout: float) -> dict:
     return metadata
 
 
-def list_subtitle_tracks(identifier: str):
-    return describe_tracks(subtitle_tracks(video_metadata(identifier, settings().transcript_timeout)))
+def describe_video(metadata: dict, channel_name: object = None) -> dict:
+    return {
+        "video_description": optional_text(metadata.get("description"), 5000),
+        "channel_name": (
+            optional_text(metadata.get("channel"), 500)
+            or optional_text(channel_name, 500)
+            or optional_text(metadata.get("uploader"), 500)
+        ),
+    }
+
+
+def list_subtitle_tracks(identifier: str, *, include_video_metadata: bool = False):
+    metadata = video_metadata(identifier, settings().transcript_timeout)
+    tracks = describe_tracks(subtitle_tracks(metadata))
+    if include_video_metadata:
+        return {"tracks": tracks, **describe_video(metadata)}
+    return tracks
 
 
 def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -> dict:
@@ -243,14 +258,10 @@ def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -
         "duration": duration, "language": language[:50], "kind": kind, "segments": segments,
     }
     channel_metadata = load_channel_metadata(metadata.get("channel_id"), deadline)
-    channel_name = (
-        optional_text(metadata.get("channel"), 500)
-        or optional_text(channel_metadata.get("channel"), 500)
-        or optional_text(metadata.get("uploader"), 500)
-    )
+    version_data.update({
+        key: value for key, value in describe_video(metadata, channel_metadata.get("channel")).items() if value
+    })
     channel_description = optional_text(channel_metadata.get("description"), 1000)
-    if channel_name:
-        version_data["channel_name"] = channel_name
     if channel_description:
         version_data["channel_description"] = channel_description
     version = hashlib.sha256(json.dumps(version_data, sort_keys=True).encode()).hexdigest()
