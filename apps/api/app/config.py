@@ -1,5 +1,6 @@
 from functools import cache
 from re import fullmatch
+from typing import Literal
 from urllib.parse import urlsplit
 
 import boto3
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
     openrouter_secret_arn: str = ""
     openrouter_model: str = ""
     openrouter_provider: str = ""
+    openrouter_parallel_mode: Literal["basic", "fast"] = "basic"
     model_context_window: PositiveInt | None = None
     max_context_tokens: PositiveInt = 150_000
     max_output_tokens: PositiveInt = 3_500

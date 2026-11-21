@@ -22,3 +22,11 @@ test('maps inline segment IDs to their verified timestamps in Markdown', () => {
   assert.match(html, /<code>\[34\]<\/code> y 34\./);
   assert.doesNotMatch(html, /example\.com/);
 });
+
+test('hides stored timestamps on older mixed answers while preserving code and unrelated numbers', () => {
+  const html = renderToStaticMarkup(createElement(Markdown, {
+    rehypePlugins: [[rehypeVideoCitations, [{ id: 34, start: 7 }], true]],
+  }, 'Dato del historial [34]. Otro [2026]. Código `[34]`.'));
+
+  assert.equal(html, '<p>Dato del historial. Otro [2026]. Código <code>[34]</code>.</p>');
+});

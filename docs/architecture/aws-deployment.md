@@ -1,6 +1,6 @@
 # Despliegue AWS y datos
 
-**Estado:** React en S3, FastAPI en Lambda y persistencia SQL acordados; CloudFront y API Gateway propuestos. PostgreSQL y su alojamiento pendientes de confirmar. No existe infraestructura desplegada ni configuración ejecutable.
+**Propuesta archivada.** El despliegue actual usa EC2, Caddy y Cloudflare. [Guía de despliegue vigente](../guides/aws-deployment.md)
 
 Diagrama editable: [yt-chat-architecture.tldraw](diagrams/yt-chat-architecture.tldraw), página **«Despliegue AWS»**. Abrir con tldraw office.
 

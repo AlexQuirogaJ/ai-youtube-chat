@@ -3,7 +3,7 @@ import { formatDuration } from './video.js';
 const citationGroup = /\[\d+(?:\s*,\s*\d+)*\]/g;
 const literalElements = new Set(['a', 'code', 'pre']);
 
-export function rehypeVideoCitations(citations) {
+export function rehypeVideoCitations(citations, hide = false) {
   const starts = new Map(citations.map(({ id, start }) => [String(id), start]));
 
   function linkCitations(node) {
@@ -11,6 +11,12 @@ export function rehypeVideoCitations(citations) {
     node.children = node.children.flatMap(child => {
       if (child.type === 'element') linkCitations(child);
       if (child.type !== 'text') return [child];
+
+      if (hide) {
+        child.value = child.value.replace(/[ \t]*\[\d+(?:\s*,\s*\d+)*\]/g, group =>
+          [...group.matchAll(/\d+/g)].every(([id]) => starts.has(id)) ? '' : group);
+        return [child];
+      }
 
       const replacement = [];
       let offset = 0;

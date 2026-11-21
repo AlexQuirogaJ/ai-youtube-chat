@@ -14,8 +14,8 @@ Los permisos básicos de identidad (`openid`, `email` y `profile`) bastan para e
 ## 2. Arrancar la app
 
 1. Copia el ID de cliente en `GOOGLE_CLIENT_ID` en `apps/api/.env` y configura `WEB_ORIGIN=http://localhost:5173`. FastAPI usa el ID para verificar el token y lo proporciona al botón de React.
-2. [Arranca PostgreSQL y FastAPI](../../apps/api/README.md#ejecutar-en-local). Comprueba `http://127.0.0.1:8001/api/ready` para confirmar que la API tiene acceso a PostgreSQL.
-3. Ejecuta `npm ci` y `npm run dev` desde `apps/web` y abre http://localhost:5173. Vite reenvía `/api` a FastAPI para que el navegador use la cookie de sesión en el mismo origen.
+2. Arranca la app con Compose o con Vite y abre `http://localhost:5173`. Ambos reenvían `/api` a FastAPI para que el navegador use la cookie de sesión en el mismo origen. [Instrucciones para arrancar en local](../../README.md#ejecutar-en-local)
+3. Abre `http://localhost:5173/api/ready` para comprobar la conexión a PostgreSQL.
 
 ## 3. Comprobar el resultado
 

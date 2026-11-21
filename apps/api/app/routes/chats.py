@@ -107,6 +107,7 @@ def show_chat(chat, source, tags, subtitle_tracks=None):
     result = {
         "id": chat.id, "video_id": source.video_id, "title": source.title,
         "channel_name": source.channel_name, "video_description": source.video_description,
+        "published_on": source.published_on,
         "duration": source.duration, "range": {"start": chat.range_start, "end": chat.range_end},
         "source_version": source.version, "language": source.language, "subtitle_kind": source.kind,
         "context_version": chat.context_version, "tags": tags,
@@ -122,6 +123,8 @@ def store_source(db, source_data):
     db.execute(insert(Source).values(**values).on_conflict_do_nothing(
         index_elements=[Source.video_id, Source.version]
     ))
+    if values.get("published_on"):
+        fill_video_metadata(db, values["video_id"], {"published_on": values["published_on"]})
     return db.scalar(select(Source).options(defer(Source.segments)).where(
         Source.video_id == values["video_id"], Source.version == values["version"]
     ))
@@ -176,19 +179,19 @@ def get_subtitle_tracks(chat_id: UUID, account: CurrentAccount, include_video_me
     with db_session() as db:
         _, source = owned_chat(db, account.id, chat_id)
         identifier = source.video_id
-        missing_metadata = source.video_description is None or source.channel_name is None
+        missing_metadata = None in (source.video_description, source.channel_name, source.published_on)
     with extraction_slot():
         if not include_video_metadata:
             return list_subtitle_tracks(identifier)
         details = list_subtitle_tracks(identifier, include_video_metadata=True)
-    if missing_metadata and (details["video_description"] or details["channel_name"]):
+    if missing_metadata and any(value for key, value in details.items() if key != "tracks"):
         with db_session() as db, db.begin():
             fill_video_metadata(db, identifier, details)
     return details
 
 
 def fill_video_metadata(db, identifier, details):
-    for column in (Source.video_description, Source.channel_name):
+    for column in (Source.video_description, Source.channel_name, Source.published_on):
         value = details.get(column.key)
         if value:
             db.execute(update(Source).where(Source.video_id == identifier, column.is_(None)).values({column: value}))
@@ -216,6 +219,8 @@ def update_subtitles(chat_id: UUID, account_id: UUID, selection: tuple[str, str]
         ensure_idle(db, chat.id)
         if refresh and previous.id != previous_source_id:
             raise error(409, "context_changed", context_version=chat.context_version)
+        if previous.published_on and not source_data.get("published_on"):
+            source_data = {**source_data, "published_on": previous.published_on}
         source = store_source(db, source_data)
         if source.id != previous.id:
             full_video = (chat.range_start, chat.range_end) == (0, previous.duration)

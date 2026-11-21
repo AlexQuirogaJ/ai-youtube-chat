@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import sys
+from datetime import date
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
@@ -182,7 +183,8 @@ def video_metadata(identifier: str, timeout: float) -> dict:
         result = yt_dlp_metadata(
             f"https://www.youtube.com/watch?v={identifier}", timeout,
             "--no-playlist", "--print",
-            '{"video":%(.{id,title,description,channel,channel_id,uploader,duration,subtitles,automatic_captions,live_status})j,'
+            '{"video":%(.{id,title,description,channel,channel_id,uploader,upload_date,release_date,release_timestamp,'
+            'duration,subtitles,automatic_captions,live_status})j,'
             '"formats":%(formats.:.{language,language_preference}|[])j}',
         )
         metadata = {**result["video"], "formats": result["formats"]}
@@ -208,8 +210,18 @@ def video_metadata(identifier: str, timeout: float) -> dict:
 
 
 def describe_video(metadata: dict, channel_name: object = None) -> dict:
+    dates = (metadata.get("release_date") if metadata.get("release_timestamp") else None, metadata.get("upload_date"))
+    published_on = None
+    for value in dates:
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{8}", value):
+            try:
+                published_on = date.fromisoformat(value)
+                break
+            except ValueError:
+                continue
     return {
         "video_description": optional_text(metadata.get("description"), 5000),
+        "published_on": published_on,
         "channel_name": (
             optional_text(metadata.get("channel"), 500)
             or optional_text(channel_name, 500)
@@ -258,14 +270,14 @@ def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -
         "duration": duration, "language": language[:50], "kind": kind, "segments": segments,
     }
     channel_metadata = load_channel_metadata(metadata.get("channel_id"), deadline)
-    version_data.update({
-        key: value for key, value in describe_video(metadata, channel_metadata.get("channel")).items() if value
-    })
+    details = describe_video(metadata, channel_metadata.get("channel"))
+    published_on = details.pop("published_on")
+    version_data.update({key: value for key, value in details.items() if value})
     channel_description = optional_text(channel_metadata.get("description"), 1000)
     if channel_description:
         version_data["channel_description"] = channel_description
     version = hashlib.sha256(json.dumps(version_data, sort_keys=True).encode()).hexdigest()
-    return {**version_data, "version": version, "subtitle_tracks": describe_tracks(tracks)}
+    return {**version_data, "published_on": published_on, "version": version, "subtitle_tracks": describe_tracks(tracks)}
 
 
 async def download_track(url, remaining, max_bytes):

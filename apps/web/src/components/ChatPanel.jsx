@@ -24,24 +24,28 @@ function Answer({ turn, videoId, onSeek }) {
     </div>;
   }
   const { start, end } = turn.range;
+  const webSources = turn.web_sources ?? [];
+  const legacyMixedAnswer = turn.web_answer == null && webSources.length > 0;
+  const videoCitations = legacyMixedAnswer ? [] : turn.citations;
   return <div className="assistant-message">
     <div className="assistant-heading"><span className="ai-avatar">IA</span><strong>YT Chat</strong>
       <span className="response-range"><BadgeCheck size={13} /><span className="desktop-label">Tramo </span>{formatDuration(start)}–{formatDuration(end)}</span></div>
     <div className="answer-card">
-      {turn.citations.length > 0 && <details className="evidence">
+      {videoCitations.length > 0 && <details className="evidence">
         <summary className="evidence-heading">
-          Evidencias en los subtítulos ({turn.citations.length})
+          Evidencias en los subtítulos ({videoCitations.length})
           <ChevronDown size={16} aria-hidden="true" />
         </summary>
         {turn.language && <p className="muted evidence-track">{subtitleTrackLabel(turn.language, turn.subtitle_kind)}</p>}
-        {turn.citations.map(segment => <button className="evidence-card" type="button" key={segment.id} onClick={() => onSeek(segment.start)}>
+        {videoCitations.map(segment => <button className="evidence-card" type="button" key={segment.id} onClick={() => onSeek(segment.start)}>
           <span className="timestamp"><Play size={11} />{formatDuration(segment.start)}</span><q>{segment.text}</q><ExternalLink className="evidence-external" size={15} />
         </button>)}
       </details>}
       {turn.insufficient_evidence && <p className="muted">Evidencia insuficiente en este tramo</p>}
-      <div className="answer-text">
+      {!turn.answer && !turn.insufficient_evidence && <p className="muted">No se pudo verificar la respuesta del vídeo.</p>}
+      {turn.answer && <div className="answer-text">
         <Markdown skipHtml disallowedElements={['a', 'img']} unwrapDisallowed
-          rehypePlugins={[[rehypeVideoCitations, turn.citations]]}
+          rehypePlugins={[[rehypeVideoCitations, turn.citations, legacyMixedAnswer]]}
           components={{ 'video-citation': ({ 'data-seconds': seconds, children }) => (
             <a className="video-citation" href={`https://www.youtube.com/watch?v=${videoId}&t=${Math.floor(seconds)}s`}
               aria-label={`Saltar a ${formatDuration(seconds)} en el vídeo`} onClick={event => {
@@ -50,7 +54,20 @@ function Answer({ turn, videoId, onSeek }) {
                 onSeek(seconds);
               }}>{children}</a>
           ) }}>{turn.answer}</Markdown>
-      </div>
+      </div>}
+      {turn.web_answer && <div className="web-supplement answer-text">
+        <strong>Conocimiento externo</strong>
+        <Markdown skipHtml disallowedElements={['a', 'img']} unwrapDisallowed>{turn.web_answer}</Markdown>
+      </div>}
+      {turn.web_answer === '' && <p className="muted">No hay fuentes web disponibles para esta respuesta.</p>}
+      {webSources.length > 0 && <div className="web-sources">
+        <strong>Fuentes web</strong>
+        <ul>
+          {webSources.map(({ url, title }) => <li key={url}>
+            <a href={url} target="_blank" rel="noopener noreferrer">{title} <ExternalLink size={13} aria-hidden="true" /></a>
+          </li>)}
+        </ul>
+      </div>}
     </div>
   </div>;
 }
@@ -180,7 +197,7 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
             <ChevronDown className="desktop-label" size={13} aria-hidden="true" />
           </button>
           <button className="secondary switch-button" type="button" role="switch" aria-checked={allowExternalKnowledge}
-            aria-label="Expandir fuente" title="Permitir que el modelo complemente los subtítulos con su conocimiento general"
+            aria-label="Expandir fuente" title="Buscar fuentes web para ampliar la información del vídeo"
             disabled={!chat || busy || pending} onClick={() => setAllowExternalKnowledge(value => !value)}>
             <Globe size={18} aria-hidden="true" />
             <span className="desktop-label">Expandir fuente</span>

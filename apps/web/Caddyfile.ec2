@@ -1,0 +1,8 @@
+{
+	auto_https off
+}
+
+https://{$YTCHAT_HOST} {
+	tls /etc/yt-chat/tls/origin.pem /etc/yt-chat/tls/origin.key
+	import routes.caddy
+}

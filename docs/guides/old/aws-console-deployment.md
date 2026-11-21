@@ -1,5 +1,7 @@
 # Desplegar YT Chat desde la consola de AWS
 
+**Guía archivada.** Los comandos corresponden a la revisión `b32968b1ca84`, que conserva el Dockerfile de Lambda. [Guía de despliegue vigente](../aws-deployment.md)
+
 Esta guía crea una demo con acceso limitado a cuentas de Google autorizadas. La infraestructura se configura desde la consola de AWS.
 
 **CodeBuild construye la imagen Docker del backend** y la publica en Amazon ECR. AWS Lambda usa esa imagen para ejecutar la API. La imagen incluye el código Python, sus dependencias, Node.js y el certificado público que Lambda usa para verificar la conexión TLS con RDS.
@@ -52,9 +54,11 @@ La compilación de React y la preparación del ZIP se hacen en tu equipo. Puedes
 
 ## 1. Elegir región y preparar RDS
 
+En los campos **Tags** de AWS, usa la clave `Project` y el valor `yt-chat`. Activa la clave en facturación en cuanto hayas etiquetado el primer recurso. [Activar la etiqueta y consultar el gasto](aws-deployment.md#consultar-el-gasto-de-yt-chat-en-cost-explorer)
+
 1. Entra en la consola de AWS con la cuenta que alojará la demo. Elige una región, por ejemplo `eu-west-1`. Usa esa región en VPC, RDS, EC2, CodeBuild, ECR, Lambda, API Gateway y Secrets Manager. Ten a mano Node.js 22.12 o posterior, npm, curl y zip para preparar los archivos en tu equipo.
-2. Crea la VPC, las subredes privadas, la salida por NAT, los tres grupos de seguridad y la instancia RDS. Sigue la sección compartida [Crear la red y PostgreSQL](aws-deployment.md#2-crear-la-red-y-postgresql). Anota los IDs de las subredes privadas, el grupo `ytchat-lambda`, el endpoint de RDS y el usuario administrador.
-3. En **S3 → Create bucket**, crea un bucket privado para el código de CodeBuild y de la tarea de migración. Usa un nombre único, habilita **Block all public access** y conserva el cifrado predeterminado con claves de S3. Este bucket es independiente del que servirá el frontend.
+2. Crea y etiqueta la VPC, las subredes, el NAT gateway y su IP elástica, si se asignó una, los grupos de seguridad y RDS siguiendo [Crear la red y PostgreSQL](aws-deployment.md#2-crear-la-red-y-postgresql). Anota los IDs de las subredes privadas, el grupo `ytchat-lambda`, el endpoint de RDS y el usuario administrador.
+3. En **S3 → Create bucket**, crea un bucket privado para el código de CodeBuild y de la tarea de migración. En **Tags → Add new tag**, añade `Project=yt-chat`. Usa un nombre único, habilita **Block all public access** y conserva el cifrado predeterminado con claves de S3. Este bucket es independiente del que servirá el frontend.
 
 ## 2. Preparar y subir el ZIP del backend
 
@@ -104,8 +108,11 @@ En el bucket privado de código, selecciona **Upload → Add files** y sube `yt-
 
 ## 3. Aplicar las migraciones desde el navegador
 
-1. En **IAM → Roles → Create role**, elige **EC2** como servicio de confianza y adjunta la política administrada `AmazonSSMManagedInstanceCore`. Añade al rol una política con permiso `s3:GetObject` sobre `arn:aws:s3:::NOMBRE_BUCKET/yt-chat-backend-*.zip` para descargar los ZIP versionados.
+1. En **IAM → Roles → Create role**, elige **EC2** como servicio de confianza y adjunta la política administrada `AmazonSSMManagedInstanceCore`. En **Tags**, añade `Project=yt-chat`. Añade al rol una política con permiso `s3:GetObject` sobre `arn:aws:s3:::NOMBRE_BUCKET/yt-chat-backend-*.zip` para descargar los ZIP versionados.
 2. En **EC2 → Launch instances**, elige una AMI estándar y reciente de Amazon Linux 2023. Selecciona una subred privada con salida a Internet, el grupo de seguridad `ytchat-migrations` del paso 1 y **Disable** para la IP pública. En **Advanced details → IAM instance profile**, selecciona el rol de EC2. Puedes prescindir del par de claves, ya que la conexión se establece con Session Manager. Espera a que la instancia aparezca como nodo disponible en Systems Manager.
+
+   En **Name and tags → Add additional tags**, añade `Project=yt-chat` y selecciona **Instances** y **Volumes** en **Resource types** para etiquetar la instancia y sus volúmenes EBS.
+
 3. En la instancia, selecciona **Connect → Session Manager → Connect**. Ejecuta estos comandos en el terminal del navegador y sustituye el bucket y el endpoint.
 
    ```sh
@@ -151,14 +158,14 @@ En el bucket privado de código, selecciona **Upload → Add files** y sube `yt-
 
 ## 4. Crear los secretos y publicar la web
 
-1. En **Secrets Manager**, crea los secretos de texto para PostgreSQL y OpenRouter siguiendo [Crear los secretos de Lambda](aws-deployment.md#4-crear-los-secretos-de-lambda). Guarda los ARN completos. La URL del secreto usa `sslrootcert=/var/task/certs/global-bundle.pem`, la ruta de la CA que incorpora la imagen.
-2. En **S3 → Create bucket**, crea el bucket privado para la web. Conserva **Block all public access** y **Bucket owner enforced**. Desde `apps/web`, en tu equipo, ejecuta `npm ci` y `npm run build`.
+1. En **Secrets Manager**, crea y etiqueta los secretos de texto para PostgreSQL y OpenRouter siguiendo [Crear los secretos de Lambda](aws-deployment.md#4-crear-los-secretos-de-lambda). Guarda los ARN completos. La URL del secreto usa `sslrootcert=/var/task/certs/global-bundle.pem`, la ruta de la CA que incorpora la imagen.
+2. En **S3 → Create bucket**, crea el bucket privado para la web. En **Tags → Add new tag**, añade `Project=yt-chat`. Conserva **Block all public access** y **Bucket owner enforced**. Desde `apps/web`, en tu equipo, ejecuta `npm ci` y `npm run build`.
 3. En el bucket web, elige **Upload → Add folder** y selecciona `apps/web/dist/assets` para dejar la carpeta `assets/` en la raíz. En **Properties → Metadata**, añade el encabezado de sistema `Cache-Control` con el valor `public,max-age=31536000,immutable`. En otra subida, elige **Add files** y selecciona `apps/web/dist/index.html`. Usa `Cache-Control: no-cache` para ese objeto. Comprueba que la raíz del bucket contiene `index.html` y `assets/`. [Subir archivos y carpetas desde S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html)
-4. Crea la distribución CloudFront con S3 como origen privado y `index.html` como objeto raíz. Autoriza el origen HTTPS en Google y guarda el ID del cliente web. Sigue los puntos 2 a 4 de [Publicar la web y registrar su origen en Google](aws-deployment.md#5-publicar-la-web-y-registrar-su-origen-en-google). Si vas a autorizar cuentas por `sub`, sigue también el punto 5. Abre la URL HTTPS en el navegador para comprobar que carga el HTML.
+4. Crea y etiqueta la distribución CloudFront con S3 como origen privado y `index.html` como objeto raíz. Autoriza el origen HTTPS en Google y guarda el ID del cliente web. Sigue los puntos 2 a 4 de [Publicar la web y registrar su origen en Google](aws-deployment.md#5-publicar-la-web-y-registrar-su-origen-en-google). Si vas a autorizar cuentas por `sub`, sigue también el punto 5. Abre la URL HTTPS en el navegador para comprobar que carga el HTML.
 
 ## 5. Crear ECR y construir la imagen con CodeBuild
 
-1. En **Elastic Container Registry → Private repositories → Create repository**, crea `yt-chat-backend`. Usa etiquetas inmutables para identificar cada build, como `v1`, `v2` o una revisión de Git. Copia el ARN del repositorio y su URI. El registro es la parte de la URI anterior a `/yt-chat-backend`.
+1. En **Elastic Container Registry → Private repositories → Create repository**, crea `yt-chat-backend`. En **Tags**, añade `Project=yt-chat` al repositorio. Usa etiquetas de imagen inmutables para identificar cada build, como `v1`, `v2` o una revisión de Git. Copia el ARN del repositorio y su URI. El registro es la parte de la URI anterior a `/yt-chat-backend`.
 2. En **CodeBuild → Build projects → Create build project**, crea `yt-chat-backend` con estos valores.
 
    | Campo | Valor |
@@ -170,9 +177,10 @@ En el bucket privado de código, selecciona **Upload → Add files** y sube `yt-
    | **Environment variables** | `ECR_REGISTRY` con el hostname del registro, `ECR_REPOSITORY=yt-chat-backend`, `IMAGE_TAG=v1`. |
    | **Buildspec** | **Use a buildspec file** y conserva el archivo raíz `buildspec.yml`. |
    | **Artifacts y logs** | **No artifacts**. Habilita CloudWatch Logs. |
+   | **Tags** | Añade `Project=yt-chat` al proyecto de CodeBuild. |
 
    [Crear un proyecto CodeBuild](https://docs.aws.amazon.com/codebuild/latest/userguide/create-project.html)
-3. En **IAM → Roles → rol de CodeBuild → Add permissions → Create inline policy**, abre la pestaña **JSON** y añade esta política. Sustituye `ARN_REPOSITORIO_ECR` por el del repositorio.
+3. En **IAM → Roles → rol de CodeBuild**, añade `Project=yt-chat` desde **Tags**. En **Add permissions → Create inline policy**, abre la pestaña **JSON** y añade esta política. Sustituye `ARN_REPOSITORIO_ECR` por el del repositorio.
 
    ```json
    {
@@ -204,11 +212,14 @@ En el bucket privado de código, selecciona **Upload → Add files** y sube `yt-
 
 ## 6. Crear la función Lambda
 
-1. En **IAM → Roles → Create role**, selecciona **Lambda** como servicio de confianza. Adjunta `AWSLambdaVPCAccessExecutionRole`, que incluye permisos para las interfaces de red y los logs. Añade una política en línea con `secretsmanager:GetSecretValue` sobre los dos ARN del paso 4. Si usaste una clave KMS propia para cifrar los secretos, concede también `kms:Decrypt` sobre esa clave. [Permisos de Lambda en una VPC](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html)
+1. En **IAM → Roles → Create role**, selecciona **Lambda** como servicio de confianza. Adjunta `AWSLambdaVPCAccessExecutionRole`, que incluye permisos para las interfaces de red y los logs. En **Tags**, añade `Project=yt-chat`. Añade una política en línea con `secretsmanager:GetSecretValue` sobre los dos ARN del paso 4. Si usaste una clave KMS propia para cifrar los secretos, concede también `kms:Decrypt` sobre esa clave. [Permisos de Lambda en una VPC](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html)
 2. En **ECR → yt-chat-backend → Permissions**, permite que el principal de servicio `lambda.amazonaws.com` lea la imagen. Para la función y el repositorio en la misma cuenta, usa los permisos `ecr:BatchGetImage` y `ecr:GetDownloadUrlForLayer`. [Política de repositorio de ECR para Lambda](https://docs.aws.amazon.com/lambda/latest/dg/images-create.html)
 3. En **Lambda → Create function → Container image**, escribe `yt-chat-backend` como nombre, elige la imagen de ECR con etiqueta `v1` y selecciona arquitectura **x86_64**. Usa el rol del punto 1. El comando de arranque viene del Dockerfile. [Crear una Lambda desde una imagen](https://docs.aws.amazon.com/prescriptive-guidance/latest/patterns/deploy-lambda-functions-with-container-images.html)
+
+   En la función creada, abre **Configuration → Tags**, selecciona **Manage tags** y añade `Project=yt-chat`. [Etiquetar funciones Lambda](https://docs.aws.amazon.com/lambda/latest/dg/configuration-tags.html)
+
 4. En **Configuration → General configuration → Edit**, fija **1024 MB** de memoria y **29 segundos** de timeout. En **Configuration → VPC → Edit**, elige la VPC de RDS, las subredes privadas con salida por NAT y el grupo `ytchat-lambda`.
-5. En **Configuration → Environment variables → Edit**, añade los valores de la tabla. Para mantener la demo privada, rellena al menos una de las dos listas de Google. Si rellenas ambas, se admite cualquier cuenta cuyo `sub` o correo verificado figure en ellas. [Configuración de la aplicación](../../apps/api/app/config.py)
+5. En **Configuration → Environment variables → Edit**, añade los valores de la tabla. Para mantener la demo privada, rellena al menos una de las dos listas de Google. Si rellenas ambas, se admite cualquier cuenta cuyo `sub` o correo verificado figure en ellas. [Configuración de la aplicación](../../../apps/api/app/config.py)
 
    | Variable | Valor |
    | --- | --- |
@@ -226,12 +237,31 @@ En el bucket privado de código, selecciona **Upload → Add files** y sube `yt-
 
 1. En **API Gateway → Create API → HTTP API → Build**, crea `yt-chat-api` y añade una integración **Lambda** con `yt-chat-backend`. En **Routes**, configura el método **ANY** y la ruta `/api/{proxy+}` con esa integración. Si el asistente crea una ruta de ejemplo, puedes quitarla tras guardar la ruta de YT Chat. Usa la etapa `$default` con despliegue automático. [Crear una HTTP API desde la consola](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop.html)
 2. En **Integrations**, verifica **Payload format version 2.0**. En **Stages → $default**, configura el límite predeterminado de **10 solicitudes por segundo** y ráfaga de **20** para reproducir la plantilla. La consola de API Gateway concede a la integración permiso para invocar Lambda. Deja el autorizador de la ruta en **NONE**, ya que FastAPI comprueba la sesión en las rutas privadas. El navegador accede a la API bajo el mismo origen de la web a través de CloudFront. [Formato de payload para Lambda](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html) · [Límites de HTTP API](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html)
+
+   Aplica `Project=yt-chat` a la HTTP API y directamente a su etapa `$default` para la asignación de costes. Desde **AWS CloudShell** o tu terminal con AWS CLI, sustituye la región y el ID que aparecen en API Gateway y ejecuta estos comandos. [Recursos etiquetables de API Gateway](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-tagging-supported-resources.html) · [Referencia de `apigatewayv2 tag-resource`](https://docs.aws.amazon.com/cli/latest/reference/apigatewayv2/tag-resource.html)
+
+   ```sh
+   YTCHAT_API_REGION='eu-west-1'
+   YTCHAT_API_ID='id-de-tu-http-api'
+   YTCHAT_API_ARN="arn:aws:apigateway:${YTCHAT_API_REGION}::/apis/${YTCHAT_API_ID}"
+   aws apigatewayv2 tag-resource --region "$YTCHAT_API_REGION" \
+     --resource-arn "$YTCHAT_API_ARN" --tags Project=yt-chat
+   aws apigatewayv2 tag-resource --region "$YTCHAT_API_REGION" \
+     --resource-arn "${YTCHAT_API_ARN}/stages/\$default" --tags Project=yt-chat
+   ```
+
 3. Copia la **Invoke URL** de la etapa y abre en el navegador esa URL con `/api/health` y después con `/api/ready`. Ambas deben mostrar `{"status":"ok"}`. La segunda comprueba el acceso a PostgreSQL.
 4. En la distribución CloudFront, crea el origen de la API con el hostname de la **Invoke URL** y añade el comportamiento `/api/*`. Sigue los dos primeros puntos de [Enrutar la API por CloudFront](aws-deployment.md#7-enrutar-la-api-por-cloudfront) para conservar las cookies, reenvíar `Origin` y desactivar la caché. Cuando termine la actualización, abre `/api/health` y `/api/ready` en el dominio de la web.
 
 ## 8. Validar y actualizar la demo
 
 - **Validación.** Abre el dominio HTTPS, entra con una cuenta autorizada, importa un vídeo público con subtítulos, envía una pregunta y recarga la página para comprobar que persiste. Si falla, consulta **CloudWatch → Log groups → /aws/lambda/yt-chat-backend** y la [tabla de diagnóstico de la demo](aws-deployment.md#8-validar-la-demo).
+- **Etiquetas de logs.** En **CloudWatch → Log groups**, localiza los grupos creados tras el primer build y la primera invocación, normalmente `/aws/codebuild/yt-chat-backend` y `/aws/lambda/yt-chat-backend`. Copia el ARN de cada grupo sin el sufijo `:*` y ejecuta este comando para cada uno desde **AWS CloudShell** en la región del despliegue o desde tu terminal con AWS CLI configurada para esa región. Repite el paso si configuras un grupo de acceso para API Gateway. [Etiquetar grupos de logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html#tag-log-groups)
+
+  ```sh
+  aws logs tag-resource --resource-arn 'ARN_DEL_GRUPO_SIN_COMODIN' --tags Project=yt-chat
+  ```
+
 - **Backend.** Genera un ZIP con la nueva versión y actualiza el objeto fuente de CodeBuild. Si hay migraciones, indica la nueva clave en `YTCHAT_SOURCE_KEY` y aplícalas desde Session Manager. Comprueba la revisión antes de actualizar Lambda. En CodeBuild, usa **Start build with overrides** para indicar una etiqueta `IMAGE_TAG` nueva. En **Lambda → Code → Deploy new image**, elige esa etiqueta y vuelve a probar la API. Cada despliegue de Lambda usa el digest de la imagen seleccionada. [Actualizar código de Lambda basado en imagen](https://docs.aws.amazon.com/lambda/latest/dg/python-image.html)
 - **Frontend.** Compila React y sube los recursos antes que el HTML. Si CloudFront sigue sirviendo la versión anterior, entra en **CloudFront → Distributions → tu distribución → Invalidations**, crea una invalidación y añade `/` y `/index.html`.
-- **Costes y retirada.** Revisa el gasto de RDS, NAT, EC2 y CodeBuild. Los recursos de este recorrido se administran individualmente en la consola. Conserva una instantánea de RDS si necesitas recuperar los datos antes de retirar el entorno.
+- **Costes y retirada.** Sigue [Consultar el gasto de YT Chat en Cost Explorer](aws-deployment.md#consultar-el-gasto-de-yt-chat-en-cost-explorer) para activar `Project`, filtrar por `yt-chat` y revisar el gasto por servicio. Los recursos de este recorrido se administran individualmente en la consola. Conserva una instantánea de RDS si necesitas recuperar los datos antes de retirar el entorno.

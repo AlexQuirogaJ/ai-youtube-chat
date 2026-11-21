@@ -57,6 +57,7 @@ def show_turn(turn, source):
     return {
         "id": turn.id, "operation_id": turn.operation_id, "question": turn.question,
         "prompt": turn.prompt_snapshot, "answer": turn.answer, "citations": turn.citations,
+        "web_answer": turn.web_answer, "web_sources": turn.web_sources,
         "source_version": source.version, "video_id": source.video_id,
         "language": source.language, "subtitle_kind": source.kind,
         "range": {"start": turn.range_start, "end": turn.range_end},
@@ -153,7 +154,7 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
             prompt = owned_prompt(db, account.id, body.prompt_id)
             snapshot = {"title": prompt.title, "instructions": prompt.instructions, "complement": body.question}
 
-        prior = db.execute(select(Turn.question, Turn.prompt_snapshot, Turn.answer).where(
+        prior = db.execute(select(Turn.question, Turn.prompt_snapshot, Turn.answer, Turn.web_answer, Turn.web_sources).where(
             Turn.chat_id == chat.id, Turn.context_version == chat.context_version, Turn.status == "completed"
         ).order_by(Turn.created_at, Turn.id))
         video_metadata = {
@@ -161,28 +162,38 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
                 ("title", source.title),
                 ("channel_name", source.channel_name),
                 ("channel_description", source.channel_description),
+                ("published_on", source.published_on.isoformat() if source.published_on else None),
             ) if value is not None
         }
-        base_messages = build_messages(
-            evidence, [], body.question, snapshot,
-            video_metadata=video_metadata, allow_external_knowledge=body.allow_external_knowledge,
-        )
-        estimated = input_token_bound(base_messages)
-        history = []
-        for question, prompt, answer in prior.yield_per(20):
+        def build(history, *, web=False):
+            return build_messages(
+                evidence, history, body.question, snapshot, video_metadata=video_metadata, allow_external_knowledge=web,
+            )
+
+        base_messages = build([])
+        base_web_messages = build([], web=True) if body.allow_external_knowledge else None
+        video_tokens = input_token_bound(base_messages) if evidence else 0
+        web_tokens = input_token_bound(base_web_messages) if base_web_messages else 0
+        estimated = max(video_tokens, web_tokens)
+        history, web_history = [], []
+        for question, prompt, answer, web_answer, web_sources in prior.yield_per(20):
             if estimated > config.max_context_tokens:
                 break
-            item = {"question": question, "prompt": prompt, "answer": answer}
-            history.append(item)
-            estimated += len(json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode())
-            if len(history) > 1:
-                estimated += 1
+            item = {"question": question, "prompt": prompt}
+            if evidence:
+                # Older web turns can contain both types of material in the same answer.
+                video_item = {**item, "answer": None if web_sources and web_answer is None else answer}
+                video_tokens += len(json.dumps(video_item, ensure_ascii=False, separators=(",", ":")).encode()) + bool(history)
+                history.append(video_item)
+            if base_web_messages:
+                web_item = {**item, "answer": answer, "web_answer": web_answer}
+                web_tokens += len(json.dumps(web_item, ensure_ascii=False, separators=(",", ":")).encode()) + bool(web_history)
+                web_history.append(web_item)
+            estimated = max(video_tokens, web_tokens)
         if estimated > config.max_context_tokens:
             raise error(422, "context_too_large", estimated_tokens=estimated, max_tokens=config.max_context_tokens)
-        messages = build_messages(
-            evidence, history, body.question, snapshot,
-            video_metadata=video_metadata, allow_external_knowledge=body.allow_external_knowledge,
-        ) if history else base_messages
+        messages = build(history) if history else base_messages
+        web_messages = build(web_history, web=True) if web_history else base_web_messages
 
         key = provider_key()
         if not key:
@@ -206,17 +217,20 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
         turn = Turn(
             chat_id=chat.id, operation_id=body.operation_id, source_id=source.id,
             context_version=chat.context_version, range_start=chat.range_start, range_end=chat.range_end,
-            question=body.question, prompt_snapshot=snapshot, expires_at=now + timedelta(seconds=90),
+            question=body.question, prompt_snapshot=snapshot, created_at=now, expires_at=now + timedelta(seconds=90),
         )
         chat.updated_at = now
         db.add(turn)
 
     try:
-        reply = generate(messages, key)
-        citations = verified_citations(reply, evidence)
+        reply = generate(messages, key, evidence=evidence, web_messages=web_messages)
+        video = reply.video
         outcome = {
-            "status": "completed", "answer": reply.answer, "citations": citations,
-            "insufficient_evidence": reply.insufficient_evidence,
+            "status": "completed",
+            "answer": video.answer if video else None,
+            "citations": verified_citations(video, evidence) if video else [],
+            "web_answer": reply.web_answer, "web_sources": reply.web_sources,
+            "insufficient_evidence": video.insufficient_evidence if video else not evidence,
         }
     except ModelFailure as failure:
         outcome = {"status": "failed", "error": str(failure)}

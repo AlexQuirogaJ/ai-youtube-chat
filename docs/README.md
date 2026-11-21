@@ -8,9 +8,9 @@
 
 [Probar YT Chat desde el móvil con ngrok](guides/ngrok-mobile-access.md).
 
-[Guía paso a paso para desplegar YT Chat en AWS](guides/aws-deployment.md).
+[Desplegar YT Chat en una EC2 con Docker Compose y Cloudflare](guides/aws-deployment.md).
 
-[Guía paso a paso para desplegar YT Chat desde la consola de AWS](guides/aws-console-deployment.md).
+Guías archivadas del despliegue con Lambda y API Gateway mediante [SAM](guides/old/aws-deployment.md) y desde la [consola](guides/old/aws-console-deployment.md).
 
 1. [Especificación del producto](planning/APP_SPEC.md): objetivo, alcance y decisiones abiertas.
 2. [Pantalla de vídeo y chat](planning/pages/video-chat.md): distribución, acciones y estados.
@@ -20,7 +20,7 @@
 6. [Roadmap](planning/ROADMAP.md): orden de trabajo y criterios de cierre.
 7. [Inicio de sesión con Google en local](guides/google-sign-in-local.md): registro del cliente OAuth y comprobaciones previstas para la integración.
 8. [PostgreSQL con Docker Compose y migraciones con Alembic](guides/postgresql-connection.md). Puertos, volumen de datos y significado de `DATABASE_URL`.
-9. [Backend en local y AWS](architecture/backend.md) y [enrutamiento con API Gateway](architecture/aws-deployment.md#enrutamiento-http-en-aws).
+9. [Backend en local y EC2](architecture/backend.md).
 10. [OpenRouter y presupuesto de generación](planning/features/llm-provider.md).
 11. [Cómo funciona el inicio de sesión con Google](architecture/google-authentication.md). Flujo explicado paso a paso con diagramas Mermaid.
 
@@ -40,10 +40,12 @@ docs/
 │   └── diagrams/
 │       └── yt-chat-architecture.tldraw
 ├── guides/
-│   ├── aws-console-deployment.md
 │   ├── aws-deployment.md
 │   ├── google-sign-in-local.md
 │   ├── ngrok-mobile-access.md
+│   ├── old/
+│   │   ├── aws-console-deployment.md
+│   │   └── aws-deployment.md
 │   └── postgresql-connection.md
 └── planning/
     ├── README.md

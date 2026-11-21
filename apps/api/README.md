@@ -1,6 +1,6 @@
 # Backend de YT Chat
 
-FastAPI usa PostgreSQL con SQLAlchemy y psycopg. La aplicación se ejecuta con Uvicorn en local y con Mangum en una sola Lambda para las rutas HTTP.
+FastAPI usa PostgreSQL con SQLAlchemy y psycopg. La aplicación se ejecuta con Uvicorn en local y en EC2.
 
 ## Ejecutar en local
 
@@ -8,7 +8,7 @@ Requisitos: Python 3.13, uv, Docker Compose y Node.js 22 para el extractor de Yo
 
 ```sh
 cd apps/api
-docker compose up -d --wait
+docker compose -f compose.db.yaml up -d --wait
 cp -n .env.example .env
 uv sync --locked
 uv run alembic upgrade head
@@ -21,7 +21,9 @@ Para probar el login, configura `GOOGLE_CLIENT_ID` y abre el frontend en `http:/
 
 La generación se habilita con `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` y `MODEL_CONTEXT_WINDOW`. Escoge un modelo con salida estructurada JSON y un proveedor compatible con `data_collection=deny`. El presupuesto de entrada por defecto (`MAX_CONTEXT_TOKENS=150000`) está dimensionado para unas 10.000 palabras de subtítulos. Se estima a partir de los bytes UTF-8 de la solicitud completa más un margen para el formato del modelo. La cantidad de palabras que cabe depende del idioma, la segmentación y el historial. Con la reserva de salida por defecto, `MODEL_CONTEXT_WINDOW` debe ser de al menos 153.500 tokens. El backend rechaza el contexto excesivo y conserva el turno cuando el proveedor falla. Las cuotas se reinician a medianoche UTC. [Configuración de ejemplo](.env.example)
 
-OpenRouter selecciona automáticamente un proveedor compatible. En un workspace con **BYOK-only routing**, la selección automática se limita a las claves propias elegibles. Para fijar un proveedor concreto, rellena `OPENROUTER_PROVIDER` (por ejemplo, `google-ai-studio`) o usa `OpenRouterProvider` en SAM. Si el modelo o las políticas del workspace impiden encontrar un proveedor, el turno se guarda como fallido con el código `generation_route_unavailable`. [Claves de proveedor por workspace](https://openrouter.ai/docs/guides/features/workspaces/overview)
+OpenRouter selecciona automáticamente un proveedor compatible. En un workspace con **BYOK-only routing**, la selección automática se limita a las claves propias elegibles. Para fijar un proveedor concreto, rellena `OPENROUTER_PROVIDER` (por ejemplo, `google-ai-studio`). Si el modelo o las políticas del workspace impiden encontrar un proveedor, el turno se guarda como fallido con el código `generation_route_unavailable`. [Claves de proveedor por workspace](https://openrouter.ai/docs/guides/features/workspaces/overview)
+
+Al activar «Expandir fuente», el chat genera la respuesta del vídeo y el complemento externo en dos peticiones en paralelo, con una búsqueda web por turno. Solo la respuesta del vídeo admite citas a los subtítulos. La búsqueda usa Parallel en modo `basic` (predeterminado), que admite consultas en varios idiomas. Para seleccionar el modo de menor coste, añade `OPENROUTER_PARALLEL_MODE=fast` al entorno del backend. El modelo debe admitir llamadas a herramientas y el workspace debe permitir Parallel. Las referencias externas se guardan con el turno y aparecen bajo «Fuentes web». [Búsqueda web de OpenRouter](https://openrouter.ai/docs/guides/features/server-tools/web-search#parallel)
 
 La pista inicial es la manual del idioma original cuando se puede identificar. Después se prefiere una pista en inglés, primero manual y luego automática. Si tampoco hay una pista en inglés, se elige otra disponible. Las transcripciones versionadas se guardan en PostgreSQL una vez por vídeo y versión. Cambiar la pista del chat actualiza el contexto para las siguientes preguntas y conserva la fuente de cada respuesta anterior. Los chats pueden descargar la transcripción activa en TXT. Al borrar un chat se conservan la fuente compartida, el registro idempotente y los contadores. La caducidad de fuentes queda pendiente de definir.
 
@@ -50,10 +52,10 @@ El primer envío espera el resultado y devuelve `201` con estado `completed` o `
 uv run pytest -q
 ```
 
-Para incluir la prueba de persistencia y concurrencia, inicia PostgreSQL de prueba en otro puerto y ejecuta las pruebas con esa conexión.
+Para incluir la prueba de persistencia y concurrencia, inicia PostgreSQL de prueba en otro puerto y ejecuta las pruebas con esa conexión. `YTCHAT_DB_VOLUME=` hace que Compose use el volumen propio del proyecto de pruebas, incluso si tu `.env` indica otro volumen.
 
 ```sh
-YTCHAT_DB_PORT=55432 docker compose -p yt-chat-api-check up -d --wait
+YTCHAT_DB_VOLUME= YTCHAT_DB_PORT=55432 docker compose -f compose.db.yaml -p yt-chat-api-check up -d --wait
 YTCHAT_TEST_DATABASE_URL=postgresql+psycopg://ytchat:ytchat-local@127.0.0.1:55432/ytchat uv run pytest -q
 ```
 
@@ -61,8 +63,4 @@ La prueba usa un esquema temporal y simula Google, YouTube y OpenRouter.
 
 ## Preparar la demo en AWS
 
-`template.yaml` define una Lambda con imagen de contenedor y una HTTP API. Ejecuta `sam build` desde este directorio. Para desplegar con `sam deploy --guided`, configura el origen HTTPS de la web, el cliente de Google y los `sub` permitidos, el modelo y su ventana de contexto. Pasa los ARN de los dos secretos. El secreto de PostgreSQL contiene la URL completa y el de OpenRouter contiene la clave, ambos como texto.
-
-Aplica `uv run alembic upgrade head` por separado desde un equipo o tarea con acceso a la base de datos del entorno. Si PostgreSQL está en una VPC privada, especifica subredes y grupos de seguridad y configura salida HTTPS para Google, YouTube, OpenRouter y, si procede, Secrets Manager.
-
-En CloudFront, dirige `/api/*` al dominio `ApiDomain` devuelto por SAM, reenvía cookies y `Origin` y desactiva la caché de la API. Valida `/api/health` y `/api/ready` desde ese origen antes de probar los flujos con proveedores reales. [Enrutamiento en AWS](../../docs/architecture/aws-deployment.md#enrutamiento-http-en-aws)
+La [guía de despliegue en AWS](../../docs/guides/aws-deployment.md) explica cómo ejecutar la API en EC2 con Docker Compose, conectar PostgreSQL en RDS y aplicar las migraciones.

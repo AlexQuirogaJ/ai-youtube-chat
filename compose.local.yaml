@@ -1,0 +1,56 @@
+name: ytchat-local
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.api.ec2
+    env_file:
+      - ./apps/api/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://ytchat:ytchat-local@db:5432/ytchat
+      DB_SECRET_ARN: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/ready', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 12
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile.ec2
+    ports:
+      - "127.0.0.1:5173:80"
+    volumes:
+      - ./apps/web/Caddyfile.local-dev:/etc/caddy/Caddyfile:ro
+    restart: unless-stopped
+    logging: *logging
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ytchat
+      POSTGRES_USER: ytchat
+      POSTGRES_PASSWORD: ytchat-local
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ytchat -d ytchat"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  db:

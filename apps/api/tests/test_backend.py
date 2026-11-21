@@ -1,8 +1,8 @@
-import asyncio
 import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timezone
 from threading import Event
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -20,8 +20,7 @@ from app import generation, main, transcripts
 from app.config import Settings, settings
 from app.db import engine
 from app.errors import error
-from app.generation import ModelFailure, ModelReply, verified_citations
-from app.lambda_handler import handler
+from app.generation import GeneratedTurn, ModelFailure, ModelReply, verified_citations
 from app.main import app
 from app.models import Account
 from app.routes import auth, chats, turns
@@ -32,9 +31,10 @@ VIDEO = "abcdefghijk"
 CHANNEL_ID = "UC" + "a" * 22
 CHANNEL_CONTEXT = {"channel_name": "Canal de prueba", "channel_description": "Divulgación científica"}
 VIDEO_DESCRIPTION = "Descripción del vídeo\nUna segunda línea."
+PUBLISHED_ON = date(2024, 10, 8)
 SOURCE = {
     "video_id": VIDEO, "title": "Vídeo de prueba", "duration": 20, "language": "es",
-    "kind": "manual", "version": "a" * 64, "video_description": VIDEO_DESCRIPTION,
+    "kind": "manual", "version": "a" * 64, "video_description": VIDEO_DESCRIPTION, "published_on": PUBLISHED_ON,
     **CHANNEL_CONTEXT,
     "segments": [
         {"id": 1, "start": 0, "end": 5, "text": "Contenido permitido"},
@@ -120,8 +120,10 @@ def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypa
                 raise subprocess.TimeoutExpired("yt-dlp", timeout)
             return {"channel_id": CHANNEL_ID, "description": CHANNEL_CONTEXT["channel_description"]}
         assert "title,description,channel" in options[-1]
+        assert "upload_date" in options[-1]
         return {"formats": [], "video": {
             "id": VIDEO, "title": SOURCE["title"], "duration": 20, "channel_id": CHANNEL_ID,
+            "upload_date": "20241008",
             "channel": CHANNEL_CONTEXT["channel_name"], "description": f"\n{VIDEO_DESCRIPTION}\x00\n",
             "subtitles": {"es": [{"ext": "json3", "url": "https://www.youtube.com/api/timedtext?lang=es"}]},
         }}
@@ -135,6 +137,7 @@ def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypa
     source = transcripts.load_transcript(VIDEO)
     assert source["channel_name"] == CHANNEL_CONTEXT["channel_name"]
     assert source["video_description"] == VIDEO_DESCRIPTION
+    assert source["published_on"] == PUBLISHED_ON
     expected = CHANNEL_CONTEXT["channel_description"] if channel_available else None
     assert source.get("channel_description") == expected
 
@@ -147,55 +150,159 @@ def test_generation_instructions_respect_the_selected_knowledge_mode():
     external = generation.build_messages(
         evidence, history, "Pregunta", None, video_metadata=metadata, allow_external_knowledge=True,
     )
-    assert video_only[1] == external[1]
+    video_payload, web_payload = [json.loads(messages[1]["content"]) for messages in (video_only, external)]
+    assert video_payload["evidence"] == [{"id": 1, "text": evidence[0]["text"]}]
+    assert "evidence" not in web_payload
+    assert web_payload["video_excerpt"] == evidence[0]["text"]
     assert json.loads(video_only[1]["content"])["video_metadata"] == metadata
     assert "exclusivamente los segmentos de evidencia" in video_only[0]["content"]
     assert "Usa el historial solo para interpretar seguimientos" in video_only[0]["content"]
-    assert "«Conocimiento externo»" in external[0]["content"]
-    assert all("answer en Markdown" in messages[0]["content"] for messages in (video_only, external))
+    assert "contexto externo verificable" in external[0]["content"]
+    assert "answer en Markdown" in video_only[0]["content"]
+
+
+@pytest.mark.parametrize("today", [(2026, 12, 31), (2027, 1, 1)])
+def test_temporal_web_queries_use_the_current_date(monkeypatch, today):
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz):
+            assert tz is timezone.utc
+            return cls(*today, tzinfo=tz)
+
+    monkeypatch.setattr(generation, "datetime", FixedClock)
+    metadata = {"published_on": PUBLISHED_ON.isoformat()}
+    messages = generation.build_messages(
+        [], [], "¿Qué pasó este año?", None, video_metadata=metadata, allow_external_knowledge=True,
+    )
+
+    assert messages[0]["content"].startswith(f"Fecha actual de la conversación en UTC: {date(*today).isoformat()}.")
+    assert "incluye su año" in messages[0]["content"]
+    assert "Comprueba que los resultados describen hechos del periodo solicitado" in messages[0]["content"]
+    payload = json.loads(messages[1]["content"])
+    assert payload["video_metadata"] == metadata
+    assert payload["question_with_dates"] == f"¿Qué pasó {today[0]}?"
+    last_month = generation.build_messages(
+        [], [], None, {"instructions": "What happened last month?"}, video_metadata=metadata,
+        allow_external_knowledge=True,
+    )
+    expected = "2026-11" if today[1] == 12 else "2026-12"
+    assert json.loads(last_month[1]["content"])["question_with_dates"] == f"What happened {expected}?"
 
 
 @pytest.mark.parametrize("provider", ["", "google-ai-studio"])
-def test_generation_provider_routing(monkeypatch, provider):
+@pytest.mark.parametrize("allow_external_knowledge", [False, True])
+def test_generation_provider_routing(monkeypatch, provider, allow_external_knowledge):
+    monkeypatch.setenv("OPENROUTER_PARALLEL_MODE", "fast")
     config = Settings(_env_file=None, openrouter_provider=provider)
     monkeypatch.setattr(generation, "settings", lambda: config)
-    reply = ModelReply(answer="Respuesta", citations=[1], insufficient_evidence=False)
+    reply = ModelReply(answer="Respuesta [1]", citations=[1], insufficient_evidence=False)
+    calls = []
 
     def complete(request):
         payload = json.loads(request.content)
+        calls.append(payload)
         assert payload["provider"] == {
             "require_parameters": True, "allow_fallbacks": not provider, "data_collection": "deny",
             **({"only": [provider]} if provider else {}),
         }
-        return httpx.Response(200, json={"choices": [{
-            "finish_reason": "stop", "message": {"content": reply.model_dump_json()},
-        }]})
+        if "tools" in payload:
+            assert payload["messages"] == [{"role": "user", "content": "web request"}]
+            assert "response_format" not in payload
+            assert payload["tools"][0]["type"] == "openrouter:web_search"
+            assert payload["tools"][0]["parameters"]["engine"] == "parallel"
+            assert payload["tools"][0]["parameters"]["mode"] == "fast"
+            assert payload["tool_choice"] == "required"
+            assert payload["max_tool_calls"] == payload["tools"][0]["parameters"]["max_uses"] == 1
+            message = {
+                "content": "Resultado externo [1] [parallel-0].",
+                "annotations": [
+                    {"type": "url_citation", "url_citation": {"url": url, "title": title}}
+                    for url, title in [
+                        ("https://example.org/reference", "Referencia"),
+                        ("https://example.org/reference", "Duplicado"),
+                        ("javascript:alert(1)", "Enlace inválido"),
+                    ]
+                ],
+            }
+        else:
+            assert payload["messages"] == [{"role": "user", "content": "video request"}]
+            assert "tool_choice" not in payload
+            assert payload["response_format"]["type"] == "json_schema"
+            message = {"content": reply.model_dump_json()}
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": message}]})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(complete))
     monkeypatch.setattr(generation.httpx, "AsyncClient", lambda: client)
-    assert generation.generate([], "test-key") == reply
+    result = generation.generate(
+        [{"role": "user", "content": "video request"}], "test-key", evidence=SOURCE["segments"][:1],
+        web_messages=[{"role": "user", "content": "web request"}] if allow_external_knowledge else None,
+    )
+    assert len(calls) == (2 if allow_external_knowledge else 1)
+    assert result.video == reply
+    assert result.web_answer == ("Resultado externo [1]." if allow_external_knowledge else None)
+    expected = [{"url": "https://example.org/reference", "title": "Referencia"}] if allow_external_knowledge else []
+    assert result.web_sources == expected
 
 
-def test_health_via_http_and_mangum():
+@pytest.mark.parametrize("first_reply", ["plain", "wrong_ids", "fenced_json"])
+def test_video_reply_recovers_format_and_invalid_citations(monkeypatch, first_reply):
+    monkeypatch.setattr(generation, "settings", lambda: Settings(_env_file=None))
+    expected = ModelReply(answer="Respuesta [1, 2]", citations=[1, 2], insufficient_evidence=False)
+    provider_reply = expected.model_copy(update={"answer": "Respuesta [1,2]", "citations": [3]})
+    choices = {
+        "plain": "Respuesta [1]",
+        "wrong_ids": expected.model_copy(update={"answer": "Respuesta [99]"}).model_dump_json(),
+        "fenced_json": f"```json\n{provider_reply.model_dump_json()}\n```",
+    }
+    requests = []
+
+    def complete(request):
+        payload = json.loads(request.content)
+        requests.append(payload)
+        assert "tools" not in payload
+        content = choices[first_reply] if len(requests) == 1 else provider_reply.model_dump_json()
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": content}}]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(complete))
+    monkeypatch.setattr(generation.httpx, "AsyncClient", lambda: client)
+    result = generation.generate(
+        [{"role": "system", "content": "Usa solo el vídeo"}], "test-key", evidence=SOURCE["segments"][:2],
+    )
+
+    assert len(requests) == (1 if first_reply == "fenced_json" else 2)
+    assert result.video == expected
+    assert verified_citations(result.video, SOURCE["segments"]) == SOURCE["segments"][:2]
+
+
+def test_web_failure_preserves_the_video_answer(monkeypatch):
+    monkeypatch.setattr(generation, "settings", lambda: Settings(_env_file=None))
+    reply = ModelReply(answer="Respuesta [1]", citations=[1], insufficient_evidence=False)
+
+    def complete(request):
+        if "tools" in json.loads(request.content):
+            return httpx.Response(503)
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+            "content": reply.model_dump_json(),
+        }}]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(complete))
+    monkeypatch.setattr(generation.httpx, "AsyncClient", lambda: client)
+    result = generation.generate([], "test-key", evidence=SOURCE["segments"][:1], web_messages=[])
+    assert result.video == reply
+    assert result.web_answer == ""
+    assert result.web_sources == []
+
+
+def test_http_health_and_request_guards(monkeypatch):
+    config = Settings(_env_file=None, web_origin=ORIGIN)
+    monkeypatch.setattr(main, "settings", lambda: config)
     client = TestClient(app)
-    assert client.get("/api/health").json() == {"status": "ok"}
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert response.headers["cache-control"] == "no-store"
     assert client.post("/api/auth/google/challenge").status_code == 403
     assert client.post("/api/auth/google", headers={"Origin": ORIGIN}, content=b"x" * 100_000).status_code == 413
-    event = {
-        "version": "2.0", "rawPath": "/api/health", "rawQueryString": "",
-        "headers": {"host": "example.com"},
-        "requestContext": {"http": {"method": "GET", "path": "/api/health", "sourceIp": "127.0.0.1"}},
-        "isBase64Encoded": False,
-    }
-    loop = asyncio.new_event_loop()
-    try:
-        asyncio.set_event_loop(loop)
-        result = handler(event, None)
-    finally:
-        asyncio.set_event_loop(None)
-        loop.close()
-    assert result["statusCode"] == 200
-    assert result["headers"]["cache-control"] == "no-store"
 
 
 @pytest.fixture
@@ -299,6 +406,7 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
         chat = result.json()
         assert chat["channel_name"] == CHANNEL_CONTEXT["channel_name"]
         assert chat["video_description"] == VIDEO_DESCRIPTION
+        assert chat["published_on"] == PUBLISHED_ON.isoformat()
         return chat["id"]
 
     chat = create(first)
@@ -319,16 +427,19 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     prompt = first.post("/api/prompts", json={"title": "Resumen", "instructions": "Resume el tramo"}).json()
     assert second.get(f"/api/prompts/{prompt['id']}").status_code == 404
     assert len(first.get("/api/prompts?q=umen").json()["items"]) == 1
+    newer_chat = create(first)
+    assert [item["id"] for item in first.get("/api/chats").json()["items"]] == [newer_chat, chat]
 
     entered, release = Event(), Event()
     calls = []
 
-    def fake_generator(messages, _key):
+    def fake_generator(messages, _key, *, evidence, web_messages):
+        assert web_messages is None
         calls.append(messages)
         if len(calls) == 1:
             entered.set()
             assert release.wait(5)
-        return ModelReply(answer="Respuesta [1]", citations=[1], insufficient_evidence=False)
+        return GeneratedTurn(ModelReply(answer="Respuesta [1]", citations=[1], insufficient_evidence=False))
 
     monkeypatch.setattr(turns, "generate", fake_generator)
     body = {"operation_id": str(uuid4()), "prompt_id": prompt["id"], "context_version": version}
@@ -348,8 +459,13 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     finally:
         release.set()
     assert result.status_code == 201, result.text
+    history = first.get("/api/chats").json()["items"]
+    assert [item["id"] for item in history] == [chat, newer_chat]
+    assert history[0]["updated_at"] == result.json()["created_at"]
     assert result.json()["citations"] == SOURCE["segments"][:1]
-    assert json.loads(calls[0][1]["content"])["video_metadata"] == {"title": SOURCE["title"], **CHANNEL_CONTEXT}
+    assert json.loads(calls[0][1]["content"])["video_metadata"] == {
+        "title": SOURCE["title"], **CHANNEL_CONTEXT, "published_on": PUBLISHED_ON.isoformat(),
+    }
     assert "Solapa el límite" not in calls[0][1]["content"]
     assert first.post(f"{base}/turns", json=body).status_code == 200
     assert first.post(f"{base}/turns", json={**body, "allow_external_knowledge": False}).status_code == 200
@@ -381,9 +497,13 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
 
 def test_deleting_one_turn_preserves_the_other_turn_and_the_saved_prompt(postgres, monkeypatch):
     monkeypatch.setattr(chats, "load_transcript", lambda _: SOURCE)
-    monkeypatch.setattr(turns, "generate", lambda *_: ModelReply(
-        answer="Respuesta [1]", citations=[1], insufficient_evidence=False,
-    ))
+    web_sources = [{"url": "https://example.org/reference", "title": "Referencia"}]
+
+    def fake_generator(_messages, _key, *, evidence, web_messages):
+        reply = ModelReply(answer="Respuesta [1]", citations=[1], insufficient_evidence=False)
+        return GeneratedTurn(reply, "Información externa [1]", web_sources) if web_messages else GeneratedTurn(reply)
+
+    monkeypatch.setattr(turns, "generate", fake_generator)
     client = login_client(monkeypatch, "owner")
     other = login_client(monkeypatch, "another-account")
     url = {"url": f"https://youtu.be/{VIDEO}"}
@@ -395,7 +515,12 @@ def test_deleting_one_turn_preserves_the_other_turn_and_the_saved_prompt(postgre
     body = {"context_version": version, "operation_id": str(uuid4()), "prompt_id": prompt["id"]}
     removed = client.post(f"{path}/turns", json=body).json()
     kept = client.post(f"{path}/turns", json={"context_version": version, "operation_id": str(uuid4()),
-                                             "question": "Otra pregunta"}).json()
+                                             "question": "Otra pregunta", "allow_external_knowledge": True}).json()
+    assert removed["web_sources"] == []
+    assert kept["web_sources"] == web_sources
+    assert kept["web_answer"] == "Información externa [1]"
+    assert kept["answer"] == "Respuesta [1]"
+    assert client.get(f"{path}/operations/{kept['operation_id']}").json()["web_sources"] == web_sources
     target = f"{path}/turns/{removed['id']}"
     assert other.delete(target).status_code == 404
     assert other.delete(f"/api/chats/{other_chat['id']}/turns/{removed['id']}").status_code == 204
@@ -410,17 +535,19 @@ def test_deleting_one_turn_preserves_the_other_turn_and_the_saved_prompt(postgre
 
 
 def test_opening_saved_chat_recovers_missing_video_metadata(postgres, monkeypatch):
-    legacy = {key: value for key, value in SOURCE.items() if key not in {"channel_name", "video_description"}}
+    legacy = {key: value for key, value in SOURCE.items() if key not in {"channel_name", "video_description", "published_on"}}
     monkeypatch.setattr(chats, "load_transcript", lambda _: legacy)
     client = login_client(monkeypatch, "legacy-owner")
     other = login_client(monkeypatch, "other-account")
     original = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"}).json()
     path = f"/api/chats/{original['id']}"
     assert original["video_description"] is None
+    assert original["published_on"] is None
 
     def metadata(identifier, _timeout):
         assert identifier == VIDEO
-        return {"description": f"\n{VIDEO_DESCRIPTION}\n", "uploader": CHANNEL_CONTEXT["channel_name"]}
+        return {"description": f"\n{VIDEO_DESCRIPTION}\n", "uploader": CHANNEL_CONTEXT["channel_name"],
+                "upload_date": "20241008"}
 
     monkeypatch.setattr(transcripts, "video_metadata", metadata)
     params = {"include_video_metadata": "true"}
@@ -430,9 +557,10 @@ def test_opening_saved_chat_recovers_missing_video_metadata(postgres, monkeypatc
 
     response = client.get(f"{path}/subtitles", params=params)
     assert response.json() == {"tracks": [], "video_description": VIDEO_DESCRIPTION,
-                               "channel_name": CHANNEL_CONTEXT["channel_name"]}
+                               "channel_name": CHANNEL_CONTEXT["channel_name"], "published_on": PUBLISHED_ON.isoformat()}
     assert client.get("/api/chats").json()["items"] == [{
         **original, "video_description": VIDEO_DESCRIPTION, "channel_name": CHANNEL_CONTEXT["channel_name"],
+        "published_on": PUBLISHED_ON.isoformat(),
     }]
     assert client.get(f"{path}/transcript").json()["segments"] == SOURCE["segments"]
 
@@ -456,9 +584,9 @@ def test_switching_subtitles_preserves_range_and_previous_turn_source(postgres, 
 
     monkeypatch.setattr(chats, "load_transcript", load)
     monkeypatch.setattr(chats, "list_subtitle_tracks", lambda _: available)
-    monkeypatch.setattr(turns, "generate", lambda *_: ModelReply(
+    monkeypatch.setattr(turns, "generate", lambda *_, **__: GeneratedTurn(ModelReply(
         answer="Respuesta [1]", citations=[1], insufficient_evidence=False,
-    ))
+    )))
     client = login_client(monkeypatch, "first")
     other = login_client(monkeypatch, "second")
     created = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"}).json()

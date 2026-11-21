@@ -1,3 +1,5 @@
+name: ytchat-api
+
 services:
   db:
     image: postgres:17
@@ -16,3 +18,4 @@ services:
       retries: 15
 volumes:
   db:
+    name: ${YTCHAT_DB_VOLUME:-${COMPOSE_PROJECT_NAME}_db}

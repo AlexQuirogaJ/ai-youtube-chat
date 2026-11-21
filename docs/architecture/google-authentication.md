@@ -254,9 +254,9 @@ El perfil de respuesta usa un esquema Pydantic `UserResponse`. La propuesta es u
 | Entorno | Camino de `/api` | Configuración del login |
 | --- | --- | --- |
 | Local | Navegador → Vite → FastAPI en Uvicorn | Cliente Google de desarrollo, origen `http://localhost:5173` y PostgreSQL local. |
-| AWS | Navegador → CloudFront → API Gateway → FastAPI en Lambda | Cliente Google del entorno desplegado, dominio HTTPS y PostgreSQL gestionado. CloudFront reenvía `Cookie` y `Origin`, y el *behavior* `/api/*` tiene la caché desactivada. |
+| AWS | Navegador → Cloudflare → Caddy → FastAPI en EC2 | Cliente Google del entorno desplegado, dominio HTTPS y PostgreSQL en RDS. Caddy reenvía `/api/*` a la API. |
 
-React usa rutas relativas `/api/...` en los dos entornos. El navegador ve el mismo origen para la web y la API, aunque Vite o CloudFront reenvíen internamente las peticiones. [Backend en local y AWS](backend.md) · [Enrutamiento HTTP en AWS](aws-deployment.md#enrutamiento-http-en-aws)
+React usa rutas relativas `/api/...` en los dos entornos. El navegador ve el mismo origen para la web y la API, y Vite o Caddy reenvían las peticiones a FastAPI. [Backend en local y AWS](backend.md) · [Despliegue en EC2](../guides/aws-deployment.md)
 
 ## 5. Qué comprobar antes de dar el login por listo
 

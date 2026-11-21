@@ -78,6 +78,7 @@ export function chatFromApi(chat) {
   return {
     id: chat.id, videoId: chat.video_id, title: chat.title, duration: chat.duration,
     channelName: chat.channel_name, videoDescription: chat.video_description,
+    publishedOn: chat.published_on, updatedAt: chat.updated_at,
     start: chat.range.start, end: chat.range.end, contextVersion: chat.context_version,
     tags: chat.tags.map(tag => tag.name), language: chat.language, subtitleKind: chat.subtitle_kind,
     sourceVersion: chat.source_version,

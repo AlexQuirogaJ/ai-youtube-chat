@@ -427,20 +427,20 @@ button:hover:not(:disabled) {
 }
 
 .history-top {
-  display: flex;
-  gap: 4px;
-  align-items: flex-start;
+  position: relative;
 }
 
 .history-select {
   background: transparent;
   text-align: left;
-  flex: 1;
+  width: 100%;
   min-width: 0;
   padding: 0;
 }
 
 .history-select h3 {
+  min-height: 25px;
+  padding-inline-end: 34px;
   font-weight: 500;
   font-size: 14px;
   line-height: 1.45;
@@ -465,12 +465,18 @@ button:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
-.history-metadata > span:last-child {
+.publication-date {
+  font-weight: normal;
   white-space: nowrap;
 }
 
+.history-metadata .publication-date {
+  margin-inline-start: auto;
+}
+
 .history-menu {
-  position: relative;
+  position: absolute;
+  inset: 0 0 auto auto;
 }
 
 .video-menu {
@@ -490,12 +496,22 @@ button:hover:not(:disabled) {
 }
 
 .history-tags {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 5px;
 }
 
 .history-tags .tag {
-  max-width: 100%;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.history-duration {
+  color: #a8bbd4;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .tag {
@@ -804,26 +820,31 @@ button:hover:not(:disabled) {
 
 .video-metadata-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 12px;
   margin-top: 4px;
 }
 
-.video-duration {
+.video-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 16px;
+  margin-inline-start: auto;
+}
+
+.video-detail {
   display: flex;
   align-items: baseline;
   gap: 8px;
   white-space: nowrap;
 }
 
-.video-duration svg {
+.video-detail svg {
   align-self: center;
   color: var(--muted);
-}
-
-.video-duration:only-child {
-  margin-inline-start: auto;
 }
 
 .video-tags {
@@ -1594,6 +1615,36 @@ button:hover:not(:disabled) {
 
 .evidence {
   margin-bottom: 16px;
+}
+
+.web-supplement,
+.web-sources {
+  margin-top: 16px;
+  border-top: 1px solid var(--divider);
+  padding-top: 12px;
+}
+
+.web-supplement + .web-sources {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.web-sources {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.web-sources ul {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+}
+
+.web-sources a {
+  color: var(--accent);
+}
+
+.web-sources svg {
+  vertical-align: middle;
 }
 
 .evidence-heading {
@@ -2621,9 +2672,6 @@ button:hover:not(:disabled) {
   .video-meta strong {
     font-size: 12px;
     font-weight: 500;
-  }
-  .video-metadata-row {
-    flex-wrap: wrap;
   }
   .video-footer {
     padding: 12px 15px;

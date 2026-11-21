@@ -11,6 +11,10 @@ import TranscriptDialog from './TranscriptDialog.jsx';
 import { chatFromApi, errorMessage, list, request, sendTurn } from '../lib/api.js';
 import { subtitleLanguageCode, subtitleWordCounts, wordsInRange } from '../lib/video.js';
 
+function compareChatActivity(a, b) {
+  return Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.id.localeCompare(a.id);
+}
+
 export default function Workspace({ account, onSessionEnd }) {
   const [chats, setChats] = useState([]);
   const [prompts, setPrompts] = useState([]);
@@ -220,17 +224,19 @@ export default function Workspace({ account, onSessionEnd }) {
         subtitleTracks: item.subtitleTracks ?? previous?.subtitleTracks,
         channelName: item.channelName ?? previous?.channelName,
         videoDescription: item.videoDescription ?? previous?.videoDescription,
-      }, ...items.filter(chat => chat.id !== item.id)];
+        publishedOn: item.publishedOn ?? previous?.publishedOn,
+      }, ...items.filter(chat => chat.id !== item.id)].sort(compareChatActivity);
     });
     return item;
   }
 
-  const fillVideoMetadata = useCallback((videoId, { channel_name, video_description }) => {
-    if (!channel_name && !video_description) return;
+  const fillVideoMetadata = useCallback((videoId, { channel_name, video_description, published_on }) => {
+    if (!channel_name && !video_description && !published_on) return;
     setChats(items => items.map(item => item.videoId === videoId ? {
       ...item,
       channelName: item.channelName ?? channel_name,
       videoDescription: item.videoDescription ?? video_description,
+      publishedOn: item.publishedOn ?? published_on,
     } : item));
   }, []);
 
@@ -298,6 +304,9 @@ export default function Workspace({ account, onSessionEnd }) {
       setConversation(current => current?.id === chat.id
         ? { id: chat.id, turns: [...current.turns.filter(item => item.id !== turn.id), turn] }
         : current);
+      setChats(items => items.map(item => item.id === chat.id && Date.parse(turn.created_at) > Date.parse(item.updatedAt)
+        ? { ...item, updatedAt: turn.created_at }
+        : item).sort(compareChatActivity));
     });
   }
 

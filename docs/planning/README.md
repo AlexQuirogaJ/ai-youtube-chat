@@ -1,6 +1,6 @@
 # Planificación
 
-**Estado:** requisitos de producto y stack acordados. Primera implementación local de React basada en los diseños de Stitch de `ui/`; backend e integración pendientes. Ver [frontend](../../apps/web/README.md).
+**Estado:** requisitos de producto y stack acordados. Primera implementación local de React basada en los [diseños de Stitch](../stitch/). Backend e integración pendientes. Ver [frontend](../../apps/web/README.md).
 
 ## Lectura y responsabilidades
 

@@ -1,6 +1,7 @@
 import { Plus, Tag, MoreVertical, FileText, Trash2, PanelLeftClose, PanelLeftOpen, Youtube } from 'lucide-react';
 import { useState } from 'react';
 import { formatDuration } from '../lib/video.js';
+import VideoPublication from './VideoPublication.jsx';
 
 export default function Sidebar({ chats, activeId, open, busy, toggleRef, onToggle, onClose, onSelect, onNew, onAction }) {
   const [tagFilter, setTagFilter] = useState('');
@@ -52,10 +53,10 @@ export default function Sidebar({ chats, activeId, open, busy, toggleRef, onTogg
             <div className="history-top">
               <button className="history-select" disabled={busy} onClick={() => { onSelect(chat.id); setMenu(null); }} aria-current={activeId === chat.id ? 'true' : undefined}>
                 <h3 title={chat.title}>{chat.title}</h3>
-                <p className="history-metadata">
+                {(chat.channelName || chat.publishedOn) && <p className="history-metadata">
                   {chat.channelName && <span className="history-channel">{chat.channelName}</span>}
-                  <span>{formatDuration(chat.duration)}</span>
-                </p>
+                  <VideoPublication publishedOn={chat.publishedOn} />
+                </p>}
               </button>
               <div className="history-menu"><button className="icon-button" disabled={busy} aria-label={`Opciones: ${chat.title}`} aria-expanded={menu === chat.id} onClick={() => setMenu(menu === chat.id ? null : chat.id)}><MoreVertical size={18} /></button>
                 {menu === chat.id && <><button className="menu-dismiss" tabIndex={-1} aria-label="Cerrar opciones" onClick={() => setMenu(null)} /><div className="dropdown video-menu">
@@ -67,6 +68,7 @@ export default function Sidebar({ chats, activeId, open, busy, toggleRef, onTogg
             </div>
             <div className="history-tags">
               <span className="tag"><Tag size={11} aria-hidden="true" />{chat.tags.join(', ') || 'Sin etiqueta'}</span>
+              <span className="history-duration">{formatDuration(chat.duration)}</span>
             </div>
           </article>)}
         </div>

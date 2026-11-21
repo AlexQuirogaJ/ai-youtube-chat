@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, Clock, Download, ExternalLink, FileText, Link, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Tag } from 'lucide-react';
+import { CalendarDays, ChevronDown, Clock, Download, ExternalLink, FileText, Link, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Tag } from 'lucide-react';
 import YouTubePlayer from './YouTubePlayer.jsx';
 import VideoDescription from './VideoDescription.jsx';
+import VideoPublication from './VideoPublication.jsx';
 import WordCount from './WordCount.jsx';
 import { errorMessage } from '../lib/api.js';
 import { formatDuration, parseTime, subtitleLanguageCode, subtitleTrackLabel } from '../lib/video.js';
@@ -269,10 +270,16 @@ export default function VideoPanel({ chat, url, setUrl, onLoad, urlError, loadin
           <h1>{chat.title}</h1>
           <div className="video-metadata-row">
             {chat.channelName && <p className="video-channel">{chat.channelName}</p>}
-            <p className="video-duration">
-              <Clock size={15} aria-hidden="true" />
-              <span>Duración</span>{' '}<strong>{formatDuration(chat.duration)}</strong>
-            </p>
+            <div className="video-details">
+              {chat.publishedOn && <p className="video-detail" title="Fecha de publicación">
+                <CalendarDays size={15} aria-hidden="true" />
+                <VideoPublication publishedOn={chat.publishedOn} />
+              </p>}
+              <p className="video-detail">
+                <Clock size={15} aria-hidden="true" />
+                <span>Duración</span>{' '}<strong>{formatDuration(chat.duration)}</strong>
+              </p>
+            </div>
           </div>
           <div className="video-tags" role="group" aria-label="Etiquetas del vídeo">
             {(chat.tags.length ? chat.tags : ['Sin etiqueta']).map(tag => <span className="tag" key={tag}>

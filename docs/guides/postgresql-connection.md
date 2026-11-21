@@ -13,7 +13,7 @@ Desde la raíz del repositorio, entra en `apps/api`, prepara el archivo local de
 ```sh
 cd apps/api
 cp -n .env.example .env
-docker compose up -d --wait
+docker compose -f compose.db.yaml up -d --wait
 ```
 
 La opción `-n` de `cp` conserva un `.env` existente. En Compose, `-d` deja el servicio en segundo plano y `--wait` espera a que la comprobación con `pg_isready` indique que PostgreSQL acepta conexiones.
@@ -25,7 +25,9 @@ La opción `-n` de `cp` conserva un `.env` existente. En Compose, `-d` deja el s
 | `127.0.0.1:${YTCHAT_DB_PORT:-5432}:5432` | Publica el puerto en tu equipo, limitado a conexiones locales. El primer puerto es el del equipo y el segundo es el del contenedor. |
 | `db:/var/lib/postgresql/data` | Monta el volumen nombrado `db` en el directorio donde PostgreSQL 17 guarda sus datos dentro del contenedor. |
 
-Docker gestiona el volumen fuera del repositorio. El nombre efectivo incluye el nombre del proyecto de Compose y suele ser `api_db`. Si ejecutas `docker compose down`, Compose elimina el contenedor y conserva el volumen. La opción `--volumes` de ese comando también elimina el volumen y sus datos. [Configuración de Compose](../../apps/api/compose.yaml)
+El proyecto aparece en Docker como `ytchat-api` y su volumen predeterminado es `ytchat-api_db`. Si ejecutas `docker compose -f compose.db.yaml down`, Compose elimina el contenedor y conserva el volumen. La opción `--volumes` de ese comando también elimina el volumen y sus datos. [Configuración de Compose](../../apps/api/compose.db.yaml)
+
+Si ya tienes datos en el volumen `api_db` del proyecto anterior, añade `YTCHAT_DB_VOLUME=api_db` a `apps/api/.env`. Desde `apps/api`, detén el contenedor anterior con `docker compose -f compose.db.yaml -p api stop db` antes de arrancar `ytchat-api` con el comando de arriba.
 
 ## 2. Entender `DATABASE_URL`
 
@@ -43,7 +45,7 @@ DATABASE_URL=postgresql+psycopg://ytchat:ytchat-local@localhost:5432/ytchat
 | `localhost:5432` | Dirección y puerto publicado en tu equipo, donde se ejecutan FastAPI y Alembic. |
 | `/ytchat` | Nombre de la base de datos. En este ejemplo coincide con el usuario. |
 
-Si el puerto `5432` de tu equipo está ocupado, añade `YTCHAT_DB_PORT=55432` a `apps/api/.env`, cambia la URL a `localhost:55432` en ese mismo archivo y ejecuta de nuevo `docker compose up -d --wait`. PostgreSQL sigue escuchando en `5432` dentro del contenedor.
+Si el puerto `5432` de tu equipo está ocupado, añade `YTCHAT_DB_PORT=55432` a `apps/api/.env`, cambia la URL a `localhost:55432` en ese mismo archivo y ejecuta de nuevo `docker compose -f compose.db.yaml up -d --wait`. PostgreSQL sigue escuchando en `5432` dentro del contenedor.
 
 ## 3. Aplicar y comprobar las migraciones
 
@@ -58,20 +60,20 @@ uv run alembic upgrade head
 
 Compose inicializa la base `ytchat` al arrancar por primera vez. Alembic crea sus tablas de aplicación mediante la [migración inicial](../../apps/api/migrations/versions/0001_initial.py). En arranques posteriores, Alembic consulta la revisión registrada en la tabla `alembic_version` y vuelve a ejecutar cambios solo cuando hay migraciones pendientes. Una migración puede modificar el esquema y, si su código lo indica, transformar datos existentes. Alembic envía las operaciones por la conexión SQL. PostgreSQL las ejecuta y guarda los cambios en el volumen.
 
-Para verificar la revisión aplicada, ejecuta `uv run alembic current` y compárala con la que muestra `uv run alembic heads`. Si falla la conexión, usa `docker compose ps` para comprobar el estado del servicio y el puerto publicado. Si PostgreSQL rechaza la contraseña, comprueba que la URL coincide con las credenciales con las que se inicializó el volumen. Cambiar `POSTGRES_PASSWORD` en Compose solo afecta a la inicialización de un volumen vacío.
+Para verificar la revisión aplicada, ejecuta `uv run alembic current` y compárala con la que muestra `uv run alembic heads`. Si falla la conexión, usa `docker compose -f compose.db.yaml ps` para comprobar el estado del servicio y el puerto publicado. Si PostgreSQL rechaza la contraseña, comprueba que la URL coincide con las credenciales con las que se inicializó el volumen. Cambiar `POSTGRES_PASSWORD` en Compose solo afecta a la inicialización de un volumen vacío.
 
 ## 4. Configurar la conexión en AWS si se elige RDS
 
-El código del backend ya admite `DB_SECRET_ARN` para recuperar la URL de Secrets Manager. El despliegue en AWS sigue pendiente. [Preparar la demo en AWS](../../apps/api/README.md#preparar-la-demo-en-aws)
+El código del backend admite `DB_SECRET_ARN` para recuperar la URL de Secrets Manager. Sigue la guía de EC2 para crear RDS y los secretos y ejecutar Alembic desde la instancia. [Crear la red y RDS](aws-deployment.md#2-crear-la-red-y-rds)
 
 1. Copia el **Endpoint** de RDS desde **Conectividad y seguridad**. Ese nombre sustituye a `localhost` en la URL. Para una instancia privada, el DNS de AWS resuelve el endpoint a su IP privada dentro de la VPC. [Endpoint de RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ConnectToPostgreSQLInstance.html) · [DNS de la VPC](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html)
-2. Guarda la URL de conexión de producción en **Secrets Manager**. Configura `DB_SECRET_ARN` en las variables de entorno de Lambda con el ARN del secreto. Lambda entrega el ARN al proceso como texto. El código de configuración recupera el secreto con el rol de ejecución de Lambda y pasa su valor al mismo código de conexión que se usa en local. [Variables de entorno de Lambda](https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html) · [Secrets Manager en Lambda](https://docs.aws.amazon.com/lambda/latest/dg/with-secrets-manager.html)
-3. Conecta Lambda a la VPC de RDS y permite que su grupo de seguridad llegue al grupo de RDS por TCP `5432`. Configura TLS para la conexión de producción y asegúrate de que Lambda también puede acceder a Secrets Manager. [Conexión de Lambda a RDS](https://docs.aws.amazon.com/lambda/latest/dg/services-rds.html) · [TLS en RDS para PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
+2. Guarda la URL en **Secrets Manager** y configura `DB_SECRET_ARN` en `api.env`. El backend lee el secreto con el rol de la instancia EC2. [Preparar EC2 y las credenciales](aws-deployment.md#3-preparar-ec2-y-las-credenciales)
+3. Permite TCP `5432` en el grupo de RDS desde el grupo de EC2. Configura TLS y monta la CA de RDS en el contenedor. [TLS en RDS para PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
 
 Ejemplo del valor que se guardaría en Secrets Manager, con un endpoint y una contraseña ficticios.
 
 ```text
-postgresql+psycopg://app:clave_ejemplo@ytchat.abc123.eu-west-1.rds.amazonaws.com:5432/ytchat?sslmode=verify-full&sslrootcert=/ruta/al/certificado-rds.pem
+postgresql+psycopg://ytchat_app:clave_ejemplo@ytchat.abc123.eu-north-1.rds.amazonaws.com:5432/ytchat?sslmode=verify-full&sslrootcert=/app/certs/rds-ca.pem
 ```
 
 ## 5. Comprobar la conexión de FastAPI

@@ -1,0 +1,37 @@
+name: ytchat
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.api.ec2
+    env_file:
+      - /etc/yt-chat/api.env
+    volumes:
+      - /etc/yt-chat/rds-ca.pem:/app/certs/rds-ca.pem:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/ready', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 12
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile.ec2
+    environment:
+      YTCHAT_HOST: ${YTCHAT_HOST:-localhost}
+    ports:
+      - "443:443"
+    volumes:
+      - /etc/yt-chat/tls:/etc/yt-chat/tls:ro
+    restart: unless-stopped
+    logging: *logging

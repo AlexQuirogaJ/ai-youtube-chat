@@ -43,6 +43,7 @@ class Source(Base):
     kind: Mapped[str] = mapped_column(String(10))
     title: Mapped[str] = mapped_column(String(500))
     video_description: Mapped[str | None] = mapped_column(String(5000))
+    published_on: Mapped[date | None]
     channel_name: Mapped[str | None] = mapped_column(String(500))
     channel_description: Mapped[str | None] = mapped_column(String(1000))
     duration: Mapped[float]
@@ -121,7 +122,9 @@ class Turn(Base):
     question: Mapped[str | None] = mapped_column(Text)
     prompt_snapshot: Mapped[dict | None] = mapped_column(JSON)
     answer: Mapped[str | None] = mapped_column(Text)
+    web_answer: Mapped[str | None] = mapped_column(Text)
     citations: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    web_sources: Mapped[list[dict]] = mapped_column(JSON, server_default=text("'[]'"))
     status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str | None] = mapped_column(String(50))
     insufficient_evidence: Mapped[bool] = mapped_column(default=False)
