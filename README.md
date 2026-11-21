@@ -140,4 +140,4 @@ Abre la URL de **Forwarding** en el navegador. Puedes añadir `/api/ready` para 
 
 ## Desplegar en AWS
 
-En EC2 se usa el Compose de la raíz con FastAPI y Caddy. PostgreSQL se aloja en RDS y la API carga la configuración de `/etc/yt-chat/api.env`. [Guía de despliegue en AWS](docs/guides/aws-deployment.md)
+En EC2, usa `docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env`. Este archivo levanta FastAPI y Caddy, usa PostgreSQL en RDS y carga la configuración de la API desde `/etc/yt-chat/api.env`. [Guía de despliegue en AWS](docs/guides/aws-deployment.md)

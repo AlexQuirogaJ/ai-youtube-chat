@@ -64,10 +64,10 @@ Para verificar la revisión aplicada, ejecuta `uv run alembic current` y compár
 
 ## 4. Configurar la conexión en AWS si se elige RDS
 
-El código del backend admite `DB_SECRET_ARN` para recuperar la URL de Secrets Manager. Sigue la guía de EC2 para crear RDS y los secretos y ejecutar Alembic desde la instancia. [Crear la red y RDS](aws-deployment.md#2-crear-la-red-y-rds)
+El código del backend admite `DB_SECRET_ARN` para recuperar la URL de Secrets Manager. Sigue la guía de EC2 para crear RDS y los secretos y ejecutar Alembic desde la instancia. [Crear PostgreSQL en RDS](aws-deployment.md#3-crear-postgresql-en-rds)
 
 1. Copia el **Endpoint** de RDS desde **Conectividad y seguridad**. Ese nombre sustituye a `localhost` en la URL. Para una instancia privada, el DNS de AWS resuelve el endpoint a su IP privada dentro de la VPC. [Endpoint de RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ConnectToPostgreSQLInstance.html) · [DNS de la VPC](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html)
-2. Guarda la URL en **Secrets Manager** y configura `DB_SECRET_ARN` en `api.env`. El backend lee el secreto con el rol de la instancia EC2. [Preparar EC2 y las credenciales](aws-deployment.md#3-preparar-ec2-y-las-credenciales)
+2. Guarda la URL en **Secrets Manager** y configura `DB_SECRET_ARN` en `api.env`. El backend lee el secreto con el rol de la instancia EC2. [Preparar EC2 y las credenciales](aws-deployment.md#4-preparar-ec2-y-las-credenciales)
 3. Permite TCP `5432` en el grupo de RDS desde el grupo de EC2. Configura TLS y monta la CA de RDS en el contenedor. [TLS en RDS para PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
 
 Ejemplo del valor que se guardaría en Secrets Manager, con un endpoint y una contraseña ficticios.
