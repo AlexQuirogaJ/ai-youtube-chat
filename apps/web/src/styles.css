@@ -2013,6 +2013,54 @@ button:hover:not(:disabled) {
   color: #f2f4f8;
 }
 
+.login-intro {
+  max-width: min(100%, 34rem);
+}
+
+.login-intro p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.login-features {
+  display: grid;
+  gap: 16px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 22px auto 0;
+  padding: 0;
+  list-style: none;
+  text-align: start;
+}
+
+.login-features li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.login-feature-icon {
+  width: 48px;
+  height: 48px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #1b293a;
+  color: var(--accent);
+}
+
+.login-features strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #f2f4f8;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.login-features p {
+  font-size: 0.875rem;
+}
+
 .empty-small {
   font-size: 13px;
   line-height: 1.6;

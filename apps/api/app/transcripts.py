@@ -7,13 +7,17 @@ import re
 import signal
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import date
+from pathlib import Path
+from shutil import copyfileobj
+from tempfile import TemporaryDirectory
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
-from .config import settings
+from .config import Settings, settings
 from .errors import error
 
 
@@ -71,7 +75,7 @@ def subtitle_tracks(metadata: dict) -> dict[tuple[str, str], dict]:
                 if original:
                     originals.add(locale.casefold())
                 key = (language, kind)
-                option = {"url": url, "locale": locale, "name": optional_text(track.get("name"), 120)}
+                option = {"url": url, "code": code, "locale": locale, "name": optional_text(track.get("name"), 120)}
                 if original:
                     tracks[key] = option
                 else:
@@ -126,13 +130,47 @@ def normalize(payload: dict, duration: float) -> list[dict]:
     ]
 
 
-def yt_dlp_metadata(url: str, timeout: float, *options: str) -> dict:
+@contextmanager
+def temporary_youtube_cookies(source: Path | None):
+    try:
+        cookies = source.open("rb") if source else None
+    except FileNotFoundError:
+        cookies = None
+    except OSError:
+        raise error(503, "transcript_unavailable") from None
+    if cookies is None:
+        yield None
+        return
+
+    with cookies, TemporaryDirectory() as directory:
+        path = Path(directory) / "youtube.cookies.txt"
+        try:
+            with path.open("wb") as target:
+                copyfileobj(cookies, target)
+        except OSError:
+            raise error(503, "transcript_unavailable") from None
+        yield path
+
+
+def run_yt_dlp(timeout: float, *options: str, file_limit: int | None = None) -> bytes:
+    launcher = [sys.executable, "-m", "yt_dlp"]
+    if file_limit is not None:
+        # Limit even downloads with no Content-Length. Apply the limit only in the child process.
+        launcher = [sys.executable, "-c", """
+import resource
+import runpy
+import sys
+
+limit = int(sys.argv.pop(1))
+resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+runpy.run_module("yt_dlp", run_name="__main__", alter_sys=True)
+""", str(file_limit)]
     command = [
-        sys.executable, "-m", "yt_dlp", "--ignore-config",
+        *launcher, "--ignore-config",
         "--skip-download", "--no-warnings", "--no-progress", "--no-cache-dir", "--no-plugin-dirs",
         "--no-js-runtimes", "--js-runtimes", "node",
         "--socket-timeout", "5", "--retries", "0", "--extractor-retries", "0",
-        *options, url,
+        *options,
     ]
     environment = {
         name: os.environ[name]
@@ -150,7 +188,11 @@ def yt_dlp_metadata(url: str, timeout: float, *options: str) -> dict:
             raise
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
-    metadata = json.loads(stdout)
+    return stdout
+
+
+def yt_dlp_metadata(url: str, timeout: float, *options: str) -> dict:
+    metadata = json.loads(run_yt_dlp(timeout, *options, url))
     if not isinstance(metadata, dict):
         raise ValueError("Expected yt-dlp metadata")
     return metadata
@@ -162,7 +204,7 @@ def optional_text(value: object, limit: int) -> str | None:
     return None
 
 
-def load_channel_metadata(channel_id: object, deadline: float) -> dict:
+def load_channel_metadata(channel_id: object, deadline: float, *options: str) -> dict:
     if not isinstance(channel_id, str) or not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel_id):
         return {}
     remaining = min(3, deadline - monotonic())
@@ -171,6 +213,7 @@ def load_channel_metadata(channel_id: object, deadline: float) -> dict:
     try:
         metadata = yt_dlp_metadata(
             f"https://www.youtube.com/channel/{channel_id}/about", remaining,
+            *options,
             "--flat-playlist", "--playlist-items", "0", "--print", "playlist:%(.{channel_id,channel,description})j",
         )
     except (subprocess.SubprocessError, ValueError, OSError):
@@ -178,25 +221,30 @@ def load_channel_metadata(channel_id: object, deadline: float) -> dict:
     return metadata if metadata.get("channel_id") == channel_id else {}
 
 
-def video_metadata(identifier: str, timeout: float) -> dict:
+def yt_dlp_error(stderr: bytes):
+    stderr = stderr.lower()
+    if b"http error 429" in stderr or b"sign in to confirm" in stderr:
+        return error(503, "video_provider_unavailable")
+    if any(marker in stderr for marker in (b"private video", b"video unavailable", b"members-only")):
+        return error(422, "video_unavailable")
+    return error(503, "transcript_unavailable")
+
+
+def video_metadata(identifier: str, timeout: float, *options: str) -> dict:
     try:
         result = yt_dlp_metadata(
             f"https://www.youtube.com/watch?v={identifier}", timeout,
+            *options,
             "--no-playlist", "--print",
             '{"video":%(.{id,title,description,channel,channel_id,uploader,upload_date,release_date,release_timestamp,'
-            'duration,subtitles,automatic_captions,live_status})j,'
+            'duration,subtitles,automatic_captions,live_status,availability})j,'
             '"formats":%(formats.:.{language,language_preference}|[])j}',
         )
         metadata = {**result["video"], "formats": result["formats"]}
     except subprocess.TimeoutExpired:
         raise error(504, "transcript_timeout") from None
     except subprocess.CalledProcessError as exc:
-        stderr = exc.stderr.lower()
-        if b"http error 429" in stderr or b"sign in to confirm" in stderr:
-            raise error(503, "video_provider_unavailable") from None
-        if any(marker in stderr for marker in (b"private video", b"video unavailable", b"members-only")):
-            raise error(422, "video_unavailable") from None
-        raise error(503, "transcript_unavailable") from None
+        raise yt_dlp_error(exc.stderr) from None
     except (ValueError, OSError, KeyError, TypeError):
         raise error(503, "transcript_unavailable") from None
 
@@ -204,6 +252,7 @@ def video_metadata(identifier: str, timeout: float) -> dict:
     if (
         metadata.get("id") != identifier or metadata.get("live_status") in {"is_live", "is_upcoming"}
         or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0
+        or (options and metadata.get("availability") not in {"public", "unlisted"})
     ):
         raise error(422, "video_unavailable")
     return metadata
@@ -231,7 +280,10 @@ def describe_video(metadata: dict, channel_name: object = None) -> dict:
 
 
 def list_subtitle_tracks(identifier: str, *, include_video_metadata: bool = False):
-    metadata = video_metadata(identifier, settings().transcript_timeout)
+    config = settings()
+    with temporary_youtube_cookies(config.youtube_cookies_file) as cookies:
+        options = ("--cookies", str(cookies)) if cookies else ()
+        metadata = video_metadata(identifier, config.transcript_timeout, *options)
     tracks = describe_tracks(subtitle_tracks(metadata))
     if include_video_metadata:
         return {"tracks": tracks, **describe_video(metadata)}
@@ -240,8 +292,14 @@ def list_subtitle_tracks(identifier: str, *, include_video_metadata: bool = Fals
 
 def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -> dict:
     config = settings()
+    with temporary_youtube_cookies(config.youtube_cookies_file) as cookies:
+        return extract_transcript(identifier, selection, config, cookies)
+
+
+def extract_transcript(identifier: str, selection: tuple[str, str] | None, config: Settings, cookies: Path | None) -> dict:
     deadline = monotonic() + config.transcript_timeout
-    metadata = video_metadata(identifier, config.transcript_timeout)
+    options = ("--cookies", str(cookies)) if cookies else ()
+    metadata = video_metadata(identifier, config.transcript_timeout, *options)
     duration = metadata["duration"]
     if duration > config.max_video_seconds:
         raise error(422, "video_too_long", max_seconds=config.max_video_seconds)
@@ -256,11 +314,17 @@ def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -
     if remaining <= 0:
         raise error(504, "transcript_timeout")
     try:
-        data = asyncio.run(download_track(tracks[selection]["url"], remaining, config.max_subtitle_bytes))
+        track = tracks[selection]
+        if cookies:
+            data = download_authenticated_track(
+                identifier, track["code"], kind, cookies, remaining, config.max_subtitle_bytes,
+            )
+        else:
+            data = asyncio.run(download_track(track["url"], remaining, config.max_subtitle_bytes))
         segments = normalize(json.loads(data), duration)
-    except (TimeoutError, httpx.TimeoutException):
+    except (TimeoutError, httpx.TimeoutException, subprocess.TimeoutExpired):
         raise error(504, "transcript_timeout") from None
-    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+    except (httpx.HTTPError, OSError, ValueError, TypeError, AttributeError):
         raise error(503, "transcript_unavailable") from None
     if not segments:
         raise error(422, "subtitles_unavailable")
@@ -269,7 +333,7 @@ def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -
         "video_id": identifier, "title": str(metadata.get("title") or identifier).replace("\x00", "")[:500],
         "duration": duration, "language": language[:50], "kind": kind, "segments": segments,
     }
-    channel_metadata = load_channel_metadata(metadata.get("channel_id"), deadline)
+    channel_metadata = load_channel_metadata(metadata.get("channel_id"), deadline, *options)
     details = describe_video(metadata, channel_metadata.get("channel"))
     published_on = details.pop("published_on")
     version_data.update({key: value for key, value in details.items() if value})
@@ -278,6 +342,33 @@ def load_transcript(identifier: str, selection: tuple[str, str] | None = None) -
         version_data["channel_description"] = channel_description
     version = hashlib.sha256(json.dumps(version_data, sort_keys=True).encode()).hexdigest()
     return {**version_data, "published_on": published_on, "version": version, "subtitle_tracks": describe_tracks(tracks)}
+
+
+def download_authenticated_track(
+    identifier: str, code: str, kind: str, cookies: Path, timeout: float, max_bytes: int,
+) -> bytes:
+    directory = cookies.parent
+    subtitle = directory / f"subtitle.{code}.json3"
+    try:
+        run_yt_dlp(
+            timeout, "--no-playlist", "--cookies", str(cookies),
+            "--match-filter", f"id = {identifier} & availability ~= '^(public|unlisted)$'",
+            "--write-auto-subs" if kind == "automatic" else "--write-subs",
+            "--sub-langs", f"^{re.escape(code)}$", "--sub-format", "json3",
+            "--no-part", "--output", str(directory / "subtitle.%(ext)s"),
+            f"https://www.youtube.com/watch?v={identifier}", file_limit=max(max_bytes, cookies.stat().st_size) + 1,
+        )
+    except subprocess.CalledProcessError as exc:
+        if subtitle.exists() and subtitle.stat().st_size > max_bytes:
+            raise error(422, "transcript_too_large") from None
+        raise yt_dlp_error(exc.stderr) from None
+    if not subtitle.is_file():
+        raise error(503, "transcript_unavailable")
+    with subtitle.open("rb") as source:
+        data = source.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise error(422, "transcript_too_large")
+    return data
 
 
 async def download_track(url, remaining, max_bytes):

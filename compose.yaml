@@ -13,8 +13,11 @@ services:
       dockerfile: Dockerfile.api.ec2
     env_file:
       - /etc/yt-chat/api.env
+    environment:
+      YOUTUBE_COOKIES_FILE: /run/ytchat-secrets/youtube.cookies.txt
     volumes:
       - /etc/yt-chat/rds-ca.pem:/app/certs/rds-ca.pem:ro
+      - ./secrets:/run/ytchat-secrets:ro
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/ready', timeout=5)"]
       interval: 5s

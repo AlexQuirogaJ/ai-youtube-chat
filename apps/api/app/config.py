@@ -1,4 +1,5 @@
 from functools import cache
+from pathlib import Path
 from re import fullmatch
 from typing import Literal
 from urllib.parse import urlsplit
@@ -18,6 +19,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_allowed_subjects: frozenset[str] = frozenset()
     google_allowed_emails: frozenset[str] = frozenset()
+    youtube_cookies_file: Path | None = None
     transcript_timeout: PositiveInt = 18
     max_video_seconds: PositiveInt = 14_400
     max_subtitle_bytes: PositiveInt = 4_194_304

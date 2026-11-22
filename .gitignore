@@ -1,4 +1,5 @@
 /docs/architecture/diagrams/backups/
+/secrets/
 node_modules/
 dist/
 .env

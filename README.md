@@ -14,6 +14,17 @@ test -f apps/api/.env || cp apps/api/.env.example apps/api/.env
 
 Configura `GOOGLE_CLIENT_ID` para iniciar sesión y `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` y `MODEL_CONTEXT_WINDOW` para generar respuestas. [Configurar Google en local](docs/guides/google-sign-in-local.md) · [Configurar OpenRouter](apps/api/README.md#ejecutar-en-local)
 
+### Cookies de YouTube opcionales
+
+Para que la API consulte YouTube con una sesión autenticada, exporta las cookies de `youtube.com` en formato Netscape. Desde la raíz del repositorio, crea la carpeta `secrets/` y guarda el archivo con el nombre exacto `youtube.cookies.txt`.
+
+```sh
+install -d -m 700 secrets
+install -m 600 /ruta/al/archivo-exportado.txt secrets/youtube.cookies.txt
+```
+
+Docker Compose monta la carpeta automáticamente en modo de solo lectura, tanto en local como en EC2. Si ejecutas FastAPI directamente desde `apps/api`, añade `YOUTUBE_COOKIES_FILE=../../secrets/youtube.cookies.txt` a `apps/api/.env`. Cuando falta el archivo, la API consulta YouTube de forma anónima. `secrets/` está excluida de Git y de la imagen de Docker. [Exportar la sesión de YouTube](docs/guides/aws-deployment.md#exportar-la-sesión-de-youtube) · [Guardar y renovar las cookies en EC2](docs/guides/aws-deployment.md#activar-la-sesión-de-youtube-en-la-api)
+
 ### API y frontend en tu equipo, PostgreSQL en Docker
 
 Necesitas Docker Compose, Python 3.13, `uv` y Node.js 22.12 o posterior con npm. FastAPI y Vite se ejecutan directamente en tu equipo.

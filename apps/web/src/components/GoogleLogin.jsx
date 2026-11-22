@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Brain, MessageCircle, Search } from 'lucide-react';
 import brandLogo from '../assets/yt-chat-logo.svg?no-inline';
 import { errorMessage, request } from '../lib/api.js';
 
@@ -100,7 +101,32 @@ export default function GoogleLogin({ onLogin }) {
   return <main className="welcome">
     <img className="brand-mark" src={brandLogo} alt="YT Chat" />
     <h1>Tus vídeos, tus preguntas</h1>
-    <p>Entra para conversar sobre vídeos de YouTube y recuperar tu historial.</p>
+    <div className="login-intro">
+      <p>Convierte cualquier vídeo de YouTube en una conversación interactiva.</p>
+      <ul className="login-features" role="list">
+        <li>
+          <Search className="login-feature-icon" aria-hidden="true" />
+          <div>
+            <strong>Encuentra momentos concretos</strong>
+            <p>Pregunta por cualquier parte del vídeo.</p>
+          </div>
+        </li>
+        <li>
+          <MessageCircle className="login-feature-icon" aria-hidden="true" />
+          <div>
+            <strong>Entiende cada fragmento</strong>
+            <p>Obtén explicaciones de lo que estás viendo.</p>
+          </div>
+        </li>
+        <li>
+          <Brain className="login-feature-icon" aria-hidden="true" />
+          <div>
+            <strong>Profundiza en cualquier tema</strong>
+            <p>Explora conceptos y resuelve tus dudas.</p>
+          </div>
+        </li>
+      </ul>
+    </div>
     <div ref={button} className="google-button" hidden={status === 'failed'} inert={status !== 'ready'} />
     {status === 'preparing' && <p role="status">Preparando el acceso con Google…</p>}
     {status === 'submitting' && <p role="status">Verificando tu cuenta…</p>}

@@ -125,6 +125,11 @@ Estos intercambios de certificados ocurren al establecer cada conexión autentic
   aws sts get-caller-identity
   ```
 
+  - `export AWS_PROFILE=ytchat` selecciona el perfil que usará AWS CLI.
+  - `export AWS_REGION=eu-north-1` selecciona la región de Estocolmo.
+  - `export AWS_DEFAULT_REGION="$AWS_REGION"` usa la misma región como valor predeterminado.
+  - `aws sts get-caller-identity` muestra la cuenta y la identidad activas de AWS.
+
 - Aplica `Project=yt-chat` en **Tags** de los recursos de la demo, con clave `Project` y valor `yt-chat`. [Activar la etiqueta y consultar costes](#10-consultar-costes-y-retirar-la-demo)
 
 ## 2. Crear la red y los grupos de seguridad
@@ -145,7 +150,7 @@ Estos intercambios de certificados ocurren al establecer cada conexión autentic
    - **VPC** → `ytchat-vpc`
    - **Inbound rules → Add rule** → selecciona **HTTPS** (`443`), **Source → Custom** y pega un rango IPv4 de Cloudflare, incluido el sufijo CIDR, por ejemplo `173.245.48.0/20`. Añade **una regla por cada rango** de la lista oficial. [Rangos IPv4 de Cloudflare](https://www.cloudflare.com/ips-v4/)
 
-   Los rangos son públicos y compartidos por Cloudflare. Puedes crear las reglas antes de configurar el subdominio y revisarlas si Cloudflare actualiza su lista. Cuando tengas la IPv4 elástica de EC2, crea el registro `A` con **Proxied** (nube naranja) en el [paso 8](#8-activar-cloudflare-y-verificar-el-despliegue).
+   Los rangos son públicos y compartidos por Cloudflare. Puedes crear las reglas antes de configurar el subdominio y revisarlas si Cloudflare actualiza su lista. Cuando tengas la IPv4 elástica de EC2, crea el registro `A` con **Proxied** (nube naranja) en el [paso 6](#6-crear-el-certificado-de-origen-y-configurar-la-aplicación).
 
    - **Puertos de entrada de EC2.** Mantén cerrados `80` (HTTP), `22` (SSH) y `8000` (API). Administra EC2 con Session Manager. [Proteger el origen](https://developers.cloudflare.com/fundamentals/security/protect-your-origin-server/)
 
@@ -234,7 +239,7 @@ Cuando la instancia esté **Available**, abre **Connectivity & security** y copi
    1. En el menú lateral de EC2, abre **Network & Security → Elastic IPs** y pulsa **Allocate Elastic IP address**. En **Public IPv4 address pool**, selecciona **Amazon’s pool of IPv4 addresses**. En **Network border group**, deja `eu-north-1` si estás usando una de las subredes públicas de esta guía.
    2. En **Tags → Add new tag**, añade `Name=ytchat-backend-eip` y `Project=yt-chat`. Pulsa **Allocate** y localiza la dirección en la columna **Allocated IPv4 address**.
    3. Selecciona esa dirección y abre **Actions → Associate Elastic IP address**. En **Resource type**, elige **Instance**. En **Instance**, selecciona `ytchat-backend`. Si hay nombres duplicados, comprueba el ID `i-…` en **EC2 → Instances**. Deja **Private IP address** vacío para usar la IPv4 privada principal o selecciónala en el desplegable. Pulsa **Associate**. [Reservar y asociar una IP elástica](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/working-with-eips.html)
-   4. En **EC2 → Instances → ytchat-backend → Details**, comprueba que **Public IPv4 address** coincide con la IP reservada. Copia esa dirección para el registro `A` del [paso 8](#8-activar-cloudflare-y-verificar-el-despliegue).
+   4. En **EC2 → Instances → ytchat-backend → Details**, comprueba que **Public IPv4 address** coincide con la IP reservada. Copia esa dirección para el registro `A` del [paso 6](#6-crear-el-certificado-de-origen-y-configurar-la-aplicación).
 
    AWS cobra 0,005 USD por hora por esta IPv4 pública, tanto asociada como reservada sin usar. [Precios de IPv4 pública](https://aws.amazon.com/vpc/pricing/)
 
@@ -242,26 +247,53 @@ Cuando la instancia esté **Available**, abre **Connectivity & security** y copi
 
    Si aparece **SSM Agent is not online** justo después de asociar la IP, espera unos minutos y actualiza. Si persiste, comprueba que la instancia tiene el perfil `ytchat-ec2-role` con `AmazonSSMManagedInstanceCore`, que la subred tiene una ruta `0.0.0.0/0` al Internet Gateway y que el grupo de seguridad permite la salida HTTPS por el puerto `443`.
 
-   En la terminal de Session Manager, prepara el directorio y los paquetes auxiliares como administrador.
+   Al abrir una sesión nueva de Session Manager, ejecuta este comando por separado y espera al prompt de `root`. Si ya estás como `root`, continúa con el siguiente bloque. Cuando termines, ejecuta `exit` para volver al usuario de la sesión.
 
    ```sh
    sudo -i
+   ```
+
+   - `sudo -i` abre una sesión como `root` para instalar paquetes y acceder a los directorios del despliegue.
+
+   Prepara los directorios y los paquetes auxiliares.
+
+   ```sh
    apt-get update
-   apt-get install -y git openssh-client postgresql-client ca-certificates curl openssl
+   apt-get install -y git openssh-client postgresql-client ca-certificates curl openssl micro
    install -d -m 700 /opt/yt-chat /etc/yt-chat
    cd /etc/yt-chat
    umask 077
    ```
 
+   - `apt-get update` actualiza el índice de paquetes de Ubuntu.
+   - `apt-get install -y …` instala Git, el cliente SSH, `psql`, los certificados de confianza, `curl`, OpenSSL y `micro`, y confirma la instalación automáticamente.
+   - `install -d -m 700 …` crea `/opt/yt-chat` y `/etc/yt-chat` con acceso exclusivo para su propietario, `root`.
+   - `cd /etc/yt-chat` entra en el directorio de configuración.
+   - `umask 077` impide que el grupo y otros usuarios tengan permisos en los archivos nuevos de esta sesión.
+
+   Si ya habías preparado EC2 y te falta `micro`, instala el editor como `root` con `apt-get update && apt-get install -y micro`. En `micro`, pulsa **Ctrl+S** para guardar y **Ctrl+Q** para salir. [Paquete de Ubuntu](https://packages.ubuntu.com/noble/micro) · [Atajos de micro](https://github.com/micro-editor/micro/blob/master/runtime/help/defaultkeys.md)
+
    Instala Docker Engine y el plugin Compose desde el repositorio de Docker. Comprueba el resultado con `docker compose version`. Crea los archivos de configuración y los certificados en `/etc/yt-chat`. [Instalar Docker en Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
 
 5. **Conéctate a RDS desde la terminal de `ytchat-backend` abierta con Session Manager** en el punto anterior. En otra pestaña, ve a **RDS → Databases → `ytchat-postgres` → Connectivity & security** y copia el campo **Endpoint**. En el comando de abajo, reemplaza `ENDPOINT_RDS` por ese nombre DNS. Puedes conservar las comillas simples. Pega solo el nombre DNS original, sin `https://` ni `:5432`, para que `psql` pueda verificar el certificado. Si el error menciona literalmente `ENDPOINT_RDS`, todavía tienes que sustituir el marcador. [Certificados de RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
+
+   Si abriste una sesión nueva de Session Manager, ejecuta primero este comando.
+
+   ```sh
+   sudo -i
+   ```
+
+   - `sudo -i` abre una sesión como `root` para acceder a `/etc/yt-chat`.
 
    ```sh
    cd /etc/yt-chat
    curl -fsSLo rds-ca.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
    PGSSLMODE=verify-full PGSSLROOTCERT="$PWD/rds-ca.pem" psql -h 'ENDPOINT_RDS' -U ytchat_admin -d ytchat -W
    ```
+
+   - `cd /etc/yt-chat` entra en el directorio donde se guardará la CA de RDS.
+   - `curl -fsSLo rds-ca.pem …` descarga el paquete de certificados de RDS y lo guarda como `rds-ca.pem`.
+   - `PGSSLMODE=verify-full … psql …` abre `ytchat` como `ytchat_admin`, pide su contraseña y verifica el certificado de RDS y el nombre del servidor.
 
    En `Password:`, introduce la contraseña de **`ytchat_admin`**. Si RDS la gestiona en Secrets Manager, recupérala desde **Configuration → Master Credentials ARN → Manage in Secrets Manager → Retrieve secret value**, como se indica en [la sección de RDS](#3-crear-postgresql-en-rds).
 
@@ -271,20 +303,27 @@ Cuando la instancia esté **Available**, abre **Connectivity & security** y copi
    CREATE ROLE ytchat_app LOGIN;
    ```
 
+   - `CREATE ROLE ytchat_app LOGIN` crea el usuario con el que se conectará la aplicación a PostgreSQL.
+
    Ejecuta el siguiente comando en su propia línea para fijar la contraseña del rol de la aplicación. Si ya la configuraste y la guardaste, pasa a los permisos.
 
    ```text
    \password ytchat_app
    ```
 
+   - `\password ytchat_app` pide la nueva contraseña del usuario de la aplicación sin mostrarla al escribirla.
+
    Comprueba que el aviso diga `Enter new password for user "ytchat_app":`. Genera una contraseña larga y aleatoria, distinta de la de `ytchat_admin`, introdúcela dos veces y guárdala en tu gestor de contraseñas. `psql` oculta los caracteres al escribir. Si el aviso menciona `ytchat_admin`, pulsa **Ctrl+C** antes de introducir una contraseña. `\password` sin nombre selecciona el usuario de la sesión. Si vuelves al prompt de EC2 (`root@…#`), conéctate de nuevo. Si ves `ytchat->`, pulsa **Ctrl+C** para descartar la entrada SQL pendiente y volver a `ytchat=>`. [Comandos de `psql`](https://www.postgresql.org/docs/current/app-psql.html)
 
-   Cuando vuelva `ytchat=>`, ejecuta los dos permisos, uno por línea. Pulsa Intro después de cada `;` y evita añadir barras invertidas al final. Cada comando debe devolver `GRANT`. El permiso sobre el esquema permite que Alembic cree sus tablas. Si ves `\password: extra argument … ignored`, vuelve a ejecutar los `GRANT` en líneas separadas.
+   Cuando vuelva `ytchat=>`, ejecuta los dos permisos, uno por línea. Pulsa Intro después de cada `;` y evita añadir barras invertidas al final. Cada comando debe devolver `GRANT`. Si ves `\password: extra argument … ignored`, vuelve a ejecutar los `GRANT` en líneas separadas.
 
    ```sql
    GRANT CONNECT ON DATABASE ytchat TO ytchat_app;
    GRANT USAGE, CREATE ON SCHEMA public TO ytchat_app;
    ```
+
+   - `GRANT CONNECT ON DATABASE …` permite a `ytchat_app` conectarse a la base de datos `ytchat`.
+   - `GRANT USAGE, CREATE ON SCHEMA …` permite usar el esquema `public` y crear allí las tablas de Alembic y de la aplicación.
 
    Escribe `\q` en su propia línea para volver a la terminal de EC2.
 
@@ -298,39 +337,92 @@ La imagen de la API incluye Node para yt-dlp y las migraciones de Alembic. La im
 
 Desde Session Manager, entra como administrador y clona una rama que incluya estos archivos. Para un repositorio privado, crea en esa cuenta de EC2 una clave con `ssh-keygen -t ed25519` y añade la **clave pública** en **GitHub → Settings → Deploy keys** con acceso de lectura. Verifica la huella de GitHub la primera vez que te conectes por SSH. Este SSH es una conexión saliente de EC2 hacia GitHub. Para un repositorio público puedes usar la URL HTTPS. [Claves de despliegue](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) · [Huellas SSH de GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
 
+Si abriste una sesión nueva, ejecuta este comando antes de preparar la clave o clonar el repositorio.
+
+```sh
+sudo -i
+```
+
+- `sudo -i` abre una sesión como `root` para trabajar en `/opt/yt-chat` y usar la clave de despliegue de ese usuario.
+
 ```sh
 cd /opt/yt-chat
 git clone --branch main git@github.com:ORGANIZACION/REPOSITORIO.git repo
 cd repo
 ```
 
+- `cd /opt/yt-chat` entra en el directorio de despliegue.
+- `git clone --branch main … repo` descarga el repositorio por SSH en `repo` y selecciona la rama `main`.
+- `cd repo` entra en la copia recién clonada.
+
 ## 6. Crear el certificado de origen y configurar la aplicación
 
-1. En la zona de tu dominio en Cloudflare, abre **SSL/TLS → Origin Server → Create Certificate**. Elige **Generate private key and CSR with Cloudflare**, incluye `chat.tudominio.com` entre los nombres y elige el periodo de validez. Al pulsar **Create**, selecciona **PEM** y copia el certificado y la clave privada que muestra el panel. Anota la fecha de expiración. [Emitir un certificado Origin CA](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/)
-2. Desde Session Manager, como administrador, crea el directorio del certificado. Guarda los bloques PEM completos del certificado en `origin.pem` y de la clave en `origin.key` con un editor en la sesión. Guarda estos archivos solo en el servidor o en tu copia segura. [Configurar certificado y clave en Caddy](https://caddyserver.com/docs/caddyfile/directives/tls)
+1. **Crea el subdominio `chat.tudominio.com`.** En la zona de tu dominio en Cloudflare, abre **DNS → Records → Add record** y escribe `chat` en **Name**. Elige uno de estos tipos de registro.
+
+   - **`A` con la IP elástica.** En AWS, abre **EC2 → Instances → `ytchat-backend` → Networking** y copia **Public IPv4 address**. Comprueba que coincide con **Allocated IPv4 address** en **EC2 → Network & Security → Elastic IPs**, en la fila `ytchat-backend-eip`. En Cloudflare, selecciona `A` en **Type** y pega la dirección en **IPv4 address**. [Abrir Instances en Estocolmo](https://eu-north-1.console.aws.amazon.com/ec2/home?region=eu-north-1#Instances:) · [Consultar la IPv4 de una instancia](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/working-with-ip-addresses.html)
+   - **`CNAME` con el DNS público de EC2.** En AWS, abre **EC2 → Instances → `ytchat-backend` → Details** y copia **Public DNS** (también llamado **Public IPv4 DNS** en la documentación de AWS). Si ese nombre resuelve a la IP elástica, selecciona `CNAME` en **Type** y pégalo en **Target**. Si el campo está vacío, usa la opción `A`. [Consultar el DNS público en EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connection-prereqs-general.html)
+
+   Selecciona **Proxied** (nube naranja), deja **TTL** en **Auto** y pulsa **Save**. [Crear un registro para un subdominio](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-subdomain/)
+
+2. En la misma zona de Cloudflare, abre **SSL/TLS → Origin Server → Create Certificate** y elige **Generate private key and CSR with Cloudflare**.
+
+   - **Hostnames.** Deja como única entrada `chat.tudominio.com`. Si Cloudflare añadió por defecto el dominio raíz (`tudominio.com`) y el comodín (`*.tudominio.com`), elimina ambas entradas para limitar el certificado al subdominio del chat.
+   - **Certificate Validity.** Elige el periodo de validez y pulsa **Create**. Selecciona **PEM**, copia el certificado y la clave privada que muestra el panel y anota la fecha de expiración. [Emitir un certificado Origin CA](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/)
+
+3. **Conéctate a la instancia EC2 `ytchat-backend` desde la consola de AWS.** Abre **EC2 → Instances**, selecciona `ytchat-backend` y pulsa **Connect → Session Manager → Connect**. Si abriste una sesión nueva, ejecuta primero este comando.
+
+   ```sh
+   sudo -i
+   ```
+
+   - `sudo -i` abre una sesión como `root` para acceder al directorio de certificados.
+
+   Pega los bloques PEM completos en los archivos correspondientes. Guarda estos archivos solo en el servidor o en tu copia segura. [Configurar certificado y clave en Caddy](https://caddyserver.com/docs/caddyfile/directives/tls)
 
    ```sh
    umask 077
    install -d -m 700 /etc/yt-chat/tls
    cd /etc/yt-chat/tls
-   vi origin.pem
-   vi origin.key
+   micro origin.pem
+   micro origin.key
    chmod 600 origin.pem origin.key
    openssl x509 -in origin.pem -noout -issuer -dates -ext subjectAltName
    ```
 
-3. En **Google Auth Platform → Clientes**, crea o selecciona un cliente **Aplicación web**. Añade `https://chat.tudominio.com` como **Origen de JavaScript autorizado**, sin barra final, y guarda el ID del cliente. [Configurar el cliente web de Google](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
-4. Desde Session Manager, como administrador, abre los archivos en EC2. Sustituye los ejemplos de abajo por tus valores y guarda los archivos en `/etc/yt-chat`, fuera del repositorio.
+   - `umask 077` restringe los permisos de los archivos nuevos al usuario actual.
+   - `install -d -m 700 /etc/yt-chat/tls` crea el directorio TLS con acceso exclusivo para su propietario.
+   - `cd /etc/yt-chat/tls` entra en ese directorio.
+   - `micro origin.pem` abre el archivo donde pegarás el certificado.
+   - `micro origin.key` abre el archivo donde pegarás la clave privada.
+   - `chmod 600 origin.pem origin.key` deja ambos archivos con lectura y escritura solo para su propietario.
+   - `openssl x509 …` muestra el emisor, las fechas de validez y los nombres que cubre el certificado.
+
+4. En **Google Auth Platform → Clientes**, crea o selecciona un cliente **Aplicación web**. Añade `https://chat.tudominio.com` como **Origen de JavaScript autorizado**, sin barra final, y guarda el ID del cliente. [Configurar el cliente web de Google](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+5. Desde Session Manager, como administrador, abre los archivos en EC2. Sustituye los ejemplos de abajo por tus valores y guarda los archivos en `/etc/yt-chat`, fuera del repositorio.
+
+   Si abriste una sesión nueva, ejecuta primero este comando.
+
+   ```sh
+   sudo -i
+   ```
+
+   - `sudo -i` abre una sesión como `root` para editar los archivos protegidos de configuración.
 
    ```sh
    cd /etc/yt-chat
    umask 077
-   vi deploy.env
-   vi api.env
+   micro deploy.env
+   micro api.env
    chmod 600 deploy.env api.env
    ```
 
-   Compose lee `YTCHAT_HOST` de `deploy.env` y se lo pasa a Caddy. `YTCHAT_HOST` debe coincidir con el certificado de origen y `WEB_ORIGIN` con el origen autorizado en Google. Compose carga `api.env` como variables de entorno del contenedor `api` y monta la CA de RDS en `/app/certs/rds-ca.pem`.
+   - `cd /etc/yt-chat` entra en el directorio de configuración.
+   - `umask 077` restringe los permisos de los archivos nuevos al usuario actual.
+   - `micro deploy.env` abre la configuración que Compose usa para pasar el hostname a Caddy.
+   - `micro api.env` abre la configuración y las credenciales de la API.
+   - `chmod 600 deploy.env api.env` deja ambos archivos con lectura y escritura solo para su propietario.
+
+   Compose lee `YTCHAT_HOST` de `deploy.env` y se lo pasa a Caddy. Usa solo el nombre de host en `YTCHAT_HOST`, sin `https://` ni barra final. Debe coincidir con el certificado de origen. En `api.env`, `WEB_ORIGIN` incluye `https://`, va sin barra final y debe coincidir con el origen autorizado en Google. Compose carga `api.env` en el contenedor `api` y monta la CA de RDS en `/app/certs/rds-ca.pem`.
 
    `deploy.env`
 
@@ -349,8 +441,16 @@ cd repo
    OPENROUTER_API_KEY='TU_CLAVE_DE_OPENROUTER'
    OPENROUTER_MODEL=proveedor/modelo
    OPENROUTER_PROVIDER=
-   MODEL_CONTEXT_WINDOW=153500
+   MODEL_CONTEXT_WINDOW=VENTANA_DOCUMENTADA_DEL_MODELO
+   MAX_CONTEXT_TOKENS=150000
+   MAX_OUTPUT_TOKENS=3500
+   DAILY_USER_REQUESTS=15
+   DAILY_GLOBAL_REQUESTS=100
    ```
+
+   - **Modelo y límites.** `MODEL_CONTEXT_WINDOW` debe ser el tamaño de contexto documentado para `OPENROUTER_MODEL`. La suma de `MAX_CONTEXT_TOKENS` y `MAX_OUTPUT_TOKENS` debe caber en esa ventana. Los cuatro límites del ejemplo son los valores predeterminados de la API. Puedes copiar los de `apps/api/.env` si quieres mantener los mismos límites de tokens y las mismas cuotas diarias por usuario y global en EC2. [Configuración de la API](../../apps/api/app/config.py)
+   - **Cuentas autorizadas.** Copia `GOOGLE_ALLOWED_EMAILS` de local como un array JSON si quieres autorizar las mismas cuentas en EC2. Autoriza al menos una cuenta mediante un correo Gmail verificado o un identificador `sub` en `GOOGLE_ALLOWED_SUBJECTS`. Si rellenas ambas listas, basta con que la cuenta aparezca en una de ellas.
+   - **Base de datos.** En EC2, `DATABASE_URL` apunta a RDS. `YTCHAT_DB_VOLUME` selecciona el volumen de PostgreSQL en `compose.db.yaml` para desarrollo local. [Compose de PostgreSQL local](../../apps/api/compose.db.yaml)
 
    En `DATABASE_URL`, sustituye `ENDPOINT_RDS` por el mismo nombre DNS que usaste con `psql -h`, sin `https://` ni puerto. Sustituye `CLAVE_CODIFICADA` por la contraseña de `ytchat_app` codificada para la URL. Por ejemplo, una contraseña ficticia `Demo@2026%` se escribe `Demo%402026%25` en la URL. Codifica solo la contraseña. Si tienes `python3`, puedes obtener el valor codificado con este comando, que oculta la entrada al escribir.
 
@@ -358,37 +458,70 @@ cd repo
    python3 -c 'from getpass import getpass; from urllib.parse import quote; print(quote(getpass("Contraseña de ytchat_app: "), safe=""))'
    ```
 
+   - `python3 -c …` pide la contraseña sin mostrarla al escribir y muestra su versión codificada para `DATABASE_URL`.
+
    Copia la clave de OpenRouter tal como la generaste. Si tu `api.env` venía de una versión anterior de la guía, borra `DB_SECRET_ARN` y `OPENROUTER_SECRET_ARN` para que la API use los valores del archivo. Las credenciales quedan en texto plano en EC2 y las personas con acceso a Docker pueden verlas en el entorno del contenedor.
 
-   Autoriza al menos una cuenta de Google por correo Gmail verificado o por identificador `sub`. Si rellenas ambas listas, la aplicación concede acceso a una cuenta que aparezca en cualquiera de ellas. Usa un modelo cuya ventana de contexto admita los límites configurados. [Configuración de la API](../../apps/api/app/config.py)
+6. **Configura las cookies de YouTube si quieres usar una sesión autenticada para obtener subtítulos.** En EC2, crea la carpeta `secrets/` junto a `compose.yaml` y guarda el archivo Netscape exportado como `secrets/youtube.cookies.txt`. Con la ruta de esta guía, el archivo queda en `/opt/yt-chat/repo/secrets/youtube.cookies.txt`. Compose monta la carpeta y configura `YOUTUBE_COOKIES_FILE` automáticamente. Si omites el archivo, la extracción es anónima. [Exportar la sesión](#exportar-la-sesión-de-youtube) · [Guardar las cookies en EC2](#activar-la-sesión-de-youtube-en-la-api)
 
 ## 7. Arrancar la aplicación en EC2
 
-Desde Session Manager, como administrador, ejecuta los comandos en orden y detente si alguno falla. `dc` es una función de la terminal para pasarle el archivo de entorno a Compose. Si abres otra sesión, vuelve a definirla.
+Si abriste una sesión nueva de Session Manager, ejecuta primero este comando.
+
+```sh
+sudo -i
+```
+
+- `sudo -i` abre una sesión como `root` para acceder al repositorio y ejecutar Docker.
+
+Entra en el repositorio desde la terminal de EC2. Repite este paso si vuelves desde otra sesión.
 
 ```sh
 cd /opt/yt-chat/repo
-dc() { docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env "$@"; }
-
-dc config --quiet
-dc build
-dc run --rm --no-deps api alembic upgrade head
-dc run --rm --no-deps api alembic current
-dc run --rm --no-deps api alembic heads
-dc up -d --wait --no-build
-dc ps
-dc logs --tail=80 api caddy
 ```
 
-Comprueba que `current` coincide con `heads`. La comprobación de salud de `api` consulta `/api/ready`, que verifica la conexión a RDS. Desde EC2 puedes consultar ese endpoint dentro del contenedor antes de habilitar Cloudflare. La respuesta esperada es `{"status":"ok"}`.
+- `cd /opt/yt-chat/repo` entra en el directorio que contiene `compose.yaml`.
+
+Ejecuta los comandos de uno en uno, en orden, y detente si alguno falla. Cada comando de Compose incluye `-f compose.yaml` para seleccionar la configuración de EC2 y `--env-file /etc/yt-chat/deploy.env` para cargar las variables del despliegue.
 
 ```sh
-dc exec -T api python -c 'from urllib.request import urlopen; print(urlopen("http://127.0.0.1:8000/api/ready").read().decode())'
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env config --quiet
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env build
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env run --rm --no-deps api alembic upgrade head
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env run --rm --no-deps api alembic current
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env run --rm --no-deps api alembic heads
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --wait --no-build
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env ps
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env logs --tail=80 api caddy
 ```
+
+- `config --quiet` valida la configuración de Compose y muestra solo los diagnósticos.
+- `build` construye las imágenes de la API y de Caddy.
+- `run … alembic upgrade head` aplica a RDS las migraciones pendientes desde un contenedor temporal de la API.
+- `run … alembic current` muestra la revisión aplicada en RDS.
+- `run … alembic heads` muestra las revisiones más recientes incluidas en la imagen de la API.
+- `up -d --wait --no-build` arranca los servicios en segundo plano con las imágenes ya construidas y espera a que estén en ejecución o saludables, según su configuración.
+- `ps` muestra el estado de los contenedores.
+- `logs --tail=80 api caddy` muestra las últimas 80 líneas de registro de cada servicio.
+
+Si Alembic muestra `The configured input and output must fit MODEL_CONTEXT_WINDOW`, la API se ha detenido al validar `api.env` antes de conectarse a RDS. En `/etc/yt-chat/api.env`, comprueba que `MODEL_CONTEXT_WINDOW` esté definido con la ventana documentada del modelo configurado en `OPENROUTER_MODEL`. Por ejemplo, `MAX_CONTEXT_TOKENS=150000` y `MAX_OUTPUT_TOKENS=10000` requieren al menos `160000` tokens de ventana. Si el modelo tiene una ventana menor, reduce uno de los límites para que la suma quepa. Guarda el archivo y repite `alembic upgrade head` con el comando completo del bloque anterior. Compose leerá `api.env` al crear el contenedor de la migración.
+
+Comprueba que `current` coincide con `heads`. La comprobación de salud de `api` ya consulta `/api/ready`, que verifica la conexión a RDS. Para probar la URL pública desde tu portátil, usa el `curl` del [paso 8](#8-activar-cloudflare-y-verificar-el-despliegue).
+
+**Comprobación interna opcional.** Si Cloudflare aún no está configurado o la URL pública falla, ejecuta este comando en EC2 para probar la API dentro del contenedor. La respuesta esperada es `{"status":"ok"}`.
+
+```sh
+docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env exec -T api python -c 'from urllib.request import urlopen; print(urlopen("http://127.0.0.1:8000/api/ready").read().decode())'
+```
+
+- `exec -T api …` ejecuta Python dentro del contenedor. Allí `127.0.0.1:8000` apunta a la API.
 
 ## 8. Activar Cloudflare y verificar el despliegue
 
-1. En la zona de tu dominio en Cloudflare, abre **DNS → Records → Add record**. Elige **Type** `A` y escribe `chat` en **Name** para crear `chat.tudominio.com`. En **IPv4 address**, pega la IP elástica pública de `ytchat-backend`. Activa **Proxied** (nube naranja) y pulsa **Save**. [Configurar el proxy DNS](https://developers.cloudflare.com/dns/proxy-status/)
+1. En **DNS → Records**, comprueba que el registro de `chat.tudominio.com` creado en el [paso 6](#6-crear-el-certificado-de-origen-y-configurar-la-aplicación) figura como **Proxied** (nube naranja). [Configurar el proxy DNS](https://developers.cloudflare.com/dns/proxy-status/)
+
+   - **`A`** apunta a la IP elástica de `ytchat-backend`.
+   - **`CNAME`** apunta al nombre DNS público de EC2, que resuelve a esa IP.
 
    En **SSL/TLS → Edge Certificates**, comprueba que el certificado público está **Active** y cubre `chat.tudominio.com`, por ejemplo mediante `*.tudominio.com`. Si está pendiente de validación y Cloudflare gestiona el DNS autoritativo, comprueba primero que la zona esté activa y que el registrador tenga configurados los servidores de nombres asignados por Cloudflare. [Activar Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/enable-universal-ssl/)
 
@@ -405,14 +538,27 @@ dc exec -T api python -c 'from urllib.request import urlopen; print(urlopen("htt
 
    Así Cloudflare consulta al backend en cada petición al chat, incluidas las que llevan cookies. [Reglas de caché](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/)
 
-5. Desde tu equipo, prueba el hostname público. Los endpoints de salud deben devolver `{"status":"ok"}`. Comprueba también el inicio de sesión con una cuenta autorizada, la importación de un vídeo público con subtítulos y el envío de una pregunta. Recarga la página y verifica que se conserva el chat.
+5. **Verifica el acceso público desde tu equipo.** Ejecuta este comando para `ytchat.alex-quiroga.com`. Si desplegaste el chat en otro subdominio, sustituye el nombre en la URL.
+
+   ```sh
+   curl -fsS https://ytchat.alex-quiroga.com/api/ready
+   ```
+
+   - `curl -fsS …/api/ready` comprueba que la API responde a través de Cloudflare y puede conectarse a RDS. La respuesta esperada es `{"status":"ok"}`.
+
+   Comprueba también la página principal y `/api/health`. Usa tu URL pública en `YTCHAT_WEB_ORIGIN`.
 
    ```sh
    export YTCHAT_WEB_ORIGIN='https://chat.tudominio.com'
    curl -fsSI "$YTCHAT_WEB_ORIGIN/"
    curl -fsS "$YTCHAT_WEB_ORIGIN/api/health"
-   curl -fsS "$YTCHAT_WEB_ORIGIN/api/ready"
    ```
+
+   - `export YTCHAT_WEB_ORIGIN=…` guarda la URL pública para reutilizarla en las comprobaciones.
+   - `curl -fsSI "$YTCHAT_WEB_ORIGIN/"` solicita las cabeceras de la página principal para comprobar la respuesta HTTP.
+   - `curl -fsS "$YTCHAT_WEB_ORIGIN/api/health"` comprueba que la API responde a través de Cloudflare con `{"status":"ok"}`.
+
+   Comprueba también el inicio de sesión con una cuenta autorizada, la importación de un vídeo público con subtítulos y el envío de una pregunta. Recarga la página y verifica que se conserva el chat.
 
    Comprueba desde fuera de AWS que el grupo de seguridad aplica la restricción. Sustituye la IP de ejemplo por la IP elástica de EC2 y ejecuta `curl --connect-timeout 5 --resolve chat.tudominio.com:443:203.0.113.10 https://chat.tudominio.com/`. La conexión directa debe quedar bloqueada. La URL pública del bloque anterior debe seguir respondiendo a través de Cloudflare.
 
@@ -423,36 +569,197 @@ dc exec -T api python -c 'from urllib.request import urlopen; print(urlopen("htt
    | Cloudflare bloquea una petición | Busca su Ray ID en **Security Events** y revisa la regla que se aplicó. |
    | `/api/health` funciona y `/api/ready` falla | `DATABASE_URL` en `api.env`, contraseña codificada, endpoint, CA de RDS y grupo de seguridad de PostgreSQL. |
    | Google rechaza el origen o se pierde la sesión | URL exacta en Google y `WEB_ORIGIN`, cuenta autorizada y regla de caché de la API. |
-   | Fallan subtítulos o generación | Consulta `dc logs --tail=100 api`. Comprueba el acceso desde EC2 a YouTube y OpenRouter y la configuración del modelo. |
+   | Fallan los subtítulos | Revisa los logs con `docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env logs --tail=100 api`. Si la web muestra «YouTube no permite obtener los subtítulos en este momento», consulta la [prueba de subtítulos con una cuenta de Google](#probar-la-descarga-de-subtítulos-con-una-cuenta-de-google). |
+   | Falla la generación | Revisa los logs de `api`, el acceso desde EC2 a OpenRouter y la configuración del modelo. |
+
+### Probar la descarga de subtítulos con una cuenta de Google
+
+Si obtienes `Sign in to confirm you’re not a bot` desde EC2, puedes comprobar si `yt-dlp` descarga los subtítulos con una sesión de YouTube autenticada. Inicia sesión en YouTube desde tu ordenador y pasa las cookies de esa sesión a `yt-dlp` dentro del contenedor `api`. Esta prueba es independiente del inicio de sesión de los usuarios en YT Chat y de `GOOGLE_CLIENT_ID`. Usa una cuenta dedicada a la demo. `yt-dlp` advierte de que YouTube puede restringir la cuenta. [Autenticación de YouTube en yt-dlp](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)
+
+#### Exportar la sesión de YouTube
+
+1. Abre una ventana privada e inicia sesión en YouTube con la cuenta de Google que vas a usar para la prueba. Completa la verificación de Google si te la pide.
+2. En esa misma pestaña, abre `https://www.youtube.com/robots.txt`. Deja esa pestaña como la única abierta en la ventana privada.
+3. Usa una de las extensiones de exportación enlazadas en la FAQ de `yt-dlp` y habilítala para ventanas privadas si el navegador lo requiere. Exporta solo las cookies de `youtube.com` en formato Netscape a `youtube.cookies.txt`. La primera línea debe ser `# Netscape HTTP Cookie File` o `# HTTP Cookie File`. [Formato y extensiones compatibles](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp)
+4. Cierra la ventana privada tras exportar el archivo. Guarda el archivo fuera del repositorio y trátalo como una contraseña. La sesión puede caducar o ser revocada por Google.
+
+#### Transferir el archivo a EC2
+
+Abre Session Manager en `ytchat-backend` y ejecuta `sudo -i` para usar Bash como `root`. Si instalaste WARP para una prueba anterior, ejecuta `warp-cli disconnect` y confirma con `warp-cli status` que está desconectado. Entra en el directorio del despliegue que contiene `compose.yaml`. La guía usa `/opt/yt-chat/repo`. Adapta la ruta si tu copia está en otro directorio.
+
+- **Pegar el contenido directamente.** Abre el archivo exportado como texto plano y copia todo su contenido, incluidos el encabezado y los tabuladores. Ejecuta el bloque de la sección siguiente y pulsa **Intro** en el primer aviso. Cuando el bloque te pida las cookies, pega el contenido, pulsa **Intro** para cerrar la última línea y luego **Ctrl+D** para guardar y continuar. El terminal oculta lo que pegas y `cat` lo escribe en un archivo privado. Espera al aviso antes de pegar. [Introducir datos sensibles en Session Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging.html)
+- **Transferir mediante S3.** Sube el archivo a un bucket privado de uso general con **Block Public Access** activado. Selecciona el objeto y elige **Object actions → Share with a presigned URL**. Crea una URL con 5 minutos de validez. En el primer aviso del bloque, escribe `s` y pulsa **Intro**. Pega la URL cuando se solicite. Quien tenga ese enlace podrá descargar el objeto mientras siga siendo válido. [Compartir un objeto con una URL prefirmada](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ShareObjectPreSignedURL.html)
+
+#### Descargar la pista desde el contenedor
+
+Ejecuta el bloque y sigue los avisos del método de transferencia que elijas. El archivo de cookies y el JSON de prueba se guardan en directorios temporales que se eliminan al terminar. El vídeo de ejemplo usa la pista automática original en árabe `ar-orig`.
+
+```bash
+(
+  set +x
+  set -euo pipefail
+  umask 077
+  test_dir=$(mktemp -d)
+  trap 'rm -rf -- "$test_dir"' EXIT
+
+  IFS= read -r -p 'Pulsa Intro para pegar las cookies, o s para usar S3: ' transfer_method
+  if [[ "$transfer_method" == s ]]; then
+    IFS= read -rs -p 'Pega la URL prefirmada de S3 y pulsa Intro: ' s3_download_url
+    printf '\n'
+    printf 'url = "%s"\n' "$s3_download_url" |
+      curl --config - --proto '=https' --fail --silent --show-error \
+        --max-time 30 --output "$test_dir/youtube.cookies.txt"
+    unset s3_download_url
+  else
+    (
+      terminal_state=$(stty -g)
+      trap 'stty "$terminal_state"' EXIT
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      stty -echo
+      printf '%s\n' 'Pega las cookies. Luego pulsa Intro y Ctrl+D.'
+      cat > "$test_dir/youtube.cookies.txt"
+    )
+  fi
+
+  if ! grep -Eq '^# (Netscape HTTP|HTTP) Cookie File[[:space:]]*$' \
+    "$test_dir/youtube.cookies.txt"; then
+    printf '%s\n' 'El archivo descargado no parece un archivo de cookies Netscape.' >&2
+    exit 1
+  fi
+
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env exec -T api \
+    sh -ec '
+      umask 077
+      test_dir=$(mktemp -d)
+      trap "rm -rf -- \"$test_dir\"" EXIT
+      cd "$test_dir"
+      cat > youtube.cookies.txt
+
+      python -m yt_dlp --ignore-config --cookies youtube.cookies.txt \
+        --no-playlist --skip-download --no-js-runtimes --js-runtimes node \
+        --socket-timeout 5 --retries 0 --extractor-retries 0 \
+        --write-auto-subs --sub-langs ar-orig --sub-format json3 \
+        -o "%(id)s.%(ext)s" "https://www.youtube.com/watch?v=tiUDqfeMX-c"
+
+      test -s tiUDqfeMX-c.ar-orig.json3
+      printf "%s\n" "Subtítulos descargados con la sesión de YouTube"
+    ' < "$test_dir/youtube.cookies.txt"
+)
+```
+
+| Resultado | Interpretación |
+| --- | --- |
+| `Subtítulos descargados con la sesión de YouTube` | La cuenta ha permitido descargar un archivo con contenido desde EC2 para este vídeo. Puedes activar la sesión en la API y comprobar la importación desde la web. |
+| `Sign in to confirm you’re not a bot` | YouTube sigue pidiendo verificación. Comprueba que exportaste la sesión autenticada de la cuenta dedicada. Si la sesión caducó, repite la exportación. |
+| `HTTP Error 429` | YouTube está limitando la petición. Si `yt-dlp` había listado la pista, la limitación apareció durante la descarga. [FAQ de yt-dlp sobre el 429](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#http-error-429-too-many-requests-or-402-payment-required) |
+| `curl` devuelve `403` antes de que arranque `yt-dlp` | Comprueba la caducidad del enlace y los permisos de lectura de la identidad que lo generó. Es un fallo en la transferencia desde S3. |
+
+Si usaste S3, elimina el objeto temporal cuando termines. Si el bucket tiene versionado, elimina la versión concreta que subiste. Borra la copia exportada de tu ordenador cuando dejes de necesitarla. [Eliminar versiones de objetos de S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html)
+
+#### Activar la sesión de YouTube en la API
+
+Desde la raíz del repositorio desplegado, guarda la sesión en `secrets/youtube.cookies.txt`. El directorio está excluido de Git y Compose lo monta en modo de solo lectura en `api`. Con el archivo presente, la API obtiene los metadatos y descarga la pista con `yt-dlp` usando una copia temporal por extracción. El acceso autenticado admite vídeos públicos y no listados. Cuando falta el archivo, la API usa la extracción anónima. [Código de extracción y descarga](../../apps/api/app/transcripts.py)
+
+Puedes guardar el archivo desde Session Manager pegando su contenido cuando el bloque te lo pida. Pulsa **Intro** y luego **Ctrl+D** después de pegarlo. Ejecuta el bloque como `root` desde el directorio que contiene `compose.yaml`.
+
+```bash
+install -d -m 700 secrets
+(
+  set -eu
+  umask 077
+  terminal_state=$(stty -g)
+  cookie_tmp=$(mktemp secrets/.youtube.cookies.XXXXXX)
+  trap 'stty "$terminal_state"; rm -f -- "$cookie_tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  stty -echo
+  printf '%s\n' 'Pega las cookies. Luego pulsa Intro y Ctrl+D.'
+  cat > "$cookie_tmp"
+  stty "$terminal_state"
+  if ! grep -Eq '^# (Netscape HTTP|HTTP) Cookie File[[:space:]]*$' "$cookie_tmp"; then
+    printf '%s\n' 'El archivo no parece un archivo de cookies Netscape.' >&2
+    exit 1
+  fi
+  mv -f -- "$cookie_tmp" secrets/youtube.cookies.txt
+)
+```
+
+Si acabas de actualizar el código, sigue el paso 9 para construir y recrear el servicio `api`. Después, pega la URL de un vídeo público en la web y abre su transcripción para comprobar que el chat tiene segmentos. Para renovar la sesión, repite el bloque con una exportación nueva. Para volver a la extracción anónima, retira `secrets/youtube.cookies.txt` del directorio montado. La API lee el archivo en cada extracción y esos dos cambios se aplican al siguiente intento.
 
 ## 9. Actualizar, volver atrás y renovar el certificado
 
-- **Actualizar.** Sube los cambios a GitHub. Entra por Session Manager y ejecuta el bloque de abajo. Si cambió solo React, construye y recrea `caddy`. Si cambió solo Python, construye y recrea `api`. Si cambian ambos, construye los dos y aplica las migraciones antes de recrearlos. Comprueba los endpoints públicos y el flujo que cambió.
+Antes de ejecutar cualquiera de las tareas de esta sección, entra en `ytchat-backend` por Session Manager. Si abriste una sesión nueva, ejecuta primero este comando.
+
+```sh
+sudo -i
+```
+
+- `sudo -i` abre una sesión como `root` para trabajar con Docker y los archivos del despliegue.
+
+Entra en el repositorio desde esa terminal.
+
+```sh
+cd /opt/yt-chat/repo
+```
+
+- `cd /opt/yt-chat/repo` entra en la copia del repositorio desplegada en EC2.
+
+- **Actualizar.** Sube los cambios a GitHub y ejecuta el bloque de abajo. Si cambió solo React, construye y recrea `caddy`. Si cambió solo Python, construye y recrea `api`. Si cambian ambos, construye los dos y aplica las migraciones antes de recrearlos. Comprueba los endpoints públicos y el flujo que cambió.
 
   ```sh
-  sudo -i
-  cd /opt/yt-chat/repo
-  dc() { docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env "$@"; }
-
   git rev-parse HEAD && git pull --ff-only
   ```
 
-  Para publicar cambios de React o del Caddyfile, ejecuta este bloque después del `git pull`.
+  - `git rev-parse HEAD && git pull --ff-only` muestra el SHA anterior y actualiza la rama solo si puede avanzar sin crear un commit de fusión.
+
+  Para publicar cambios de React o del Caddyfile, ejecuta estos comandos de uno en uno después del `git pull`. Continúa con el segundo si el primero termina correctamente.
 
   ```sh
-  dc build caddy && dc up -d --no-deps --no-build caddy
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env build caddy
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --no-deps --no-build caddy
   ```
 
-  Para publicar cambios del backend cuando la base ya tiene el esquema requerido, ejecuta este bloque.
+  - `build caddy` construye la imagen de Caddy con el frontend.
+  - `up … caddy` actualiza solo Caddy con la imagen recién construida.
+
+  Para publicar cambios del backend cuando la base ya tiene el esquema requerido, ejecuta estos comandos de uno en uno. Continúa con el segundo si el primero termina correctamente.
 
   ```sh
-  dc build api && dc up -d --wait --no-deps --no-build api
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env build api
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --wait --no-deps --no-build api
   ```
 
-- **Aplicar cambios de `api.env`.** Tras guardar el archivo, ejecuta `dc up -d --wait --force-recreate --no-deps --no-build api` para que el contenedor reciba los valores nuevos.
-- **Con migraciones.** Guarda el SHA anterior y crea una copia o instantánea. Construye con `dc build api` y aplica los comandos de Alembic del paso 7 con la nueva imagen. Si el esquema nuevo es incompatible con el backend en servicio, programa una ventana y detén la API antes de migrar. Ejecuta `dc up -d --wait --no-deps --no-build api` después de comprobar la revisión.
+  - `build api` construye la imagen de la API.
+  - `up … api` actualiza solo la API y espera a que pase su comprobación de salud.
+
+- **Aplicar cambios de `api.env`.** Guarda el archivo y ejecuta este comando.
+
+  ```sh
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --wait --force-recreate --no-deps --no-build api
+  ```
+
+  - `up … --force-recreate … api` recrea la API para cargar los valores nuevos y espera a que pase la comprobación de salud.
+
+- **Con migraciones.** Guarda el SHA anterior y crea una copia o instantánea. Ejecuta `build api` del bloque anterior para construir la imagen y aplica los comandos de Alembic del paso 7. Si el esquema nuevo es incompatible con el backend en servicio, programa una ventana y detén la API antes de migrar. Después de comprobar la revisión, ejecuta este comando.
+
+  ```sh
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --wait --no-deps --no-build api
+  ```
+
+  - `up … api` arranca la API con la nueva imagen sobre el esquema actualizado y espera a que esté saludable.
+
 - **Volver atrás.** Guarda el SHA que imprimió `git rev-parse HEAD`. Si el esquema sigue siendo compatible, ejecuta `git switch --detach SHA_ANTERIOR`, reconstruye los servicios afectados y levántalos con Compose. Si el esquema cambió de forma incompatible, sigue el procedimiento de recuperación de esa migración. Vuelve a la rama de despliegue con `git switch main` cuando estés listo para publicar otra versión.
-- **Renovar el certificado del origen.** Antes de su vencimiento, emite otro certificado para el mismo hostname en Cloudflare. Conserva una copia segura del par anterior, sustituye los dos archivos PEM en `/etc/yt-chat/tls` y recrea Caddy con `dc up -d --force-recreate --no-deps --no-build caddy`. Comprueba que Cloudflare sirve la web y la API. La renovación del certificado público que ve el navegador la administra Cloudflare. [Certificados de origen](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/)
+- **Renovar el certificado del origen.** Antes de su vencimiento, emite otro certificado para el mismo hostname en Cloudflare. Conserva una copia segura del par anterior y sustituye los dos archivos PEM en `/etc/yt-chat/tls`.
+
+  ```sh
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --force-recreate --no-deps --no-build caddy
+  ```
+
+  - `up … --force-recreate … caddy` recrea Caddy para cargar el certificado nuevo.
+
+  Comprueba que Cloudflare sirve la web y la API. La renovación del certificado público que ve el navegador la administra Cloudflare. [Certificados de origen](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/)
 
 ## 10. Consultar costes y retirar la demo
 

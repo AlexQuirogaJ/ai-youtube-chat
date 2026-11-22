@@ -3,6 +3,7 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
+from pathlib import Path
 from threading import Event
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -111,8 +112,9 @@ def test_model_citations_accept_insufficient_evidence_without_citations():
 
 
 @pytest.mark.parametrize("channel_available", [True, False])
-def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypatch, channel_available):
+def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypatch, tmp_path, channel_available):
     def metadata(url, timeout, *options):
+        assert "--cookies" not in options
         if url.endswith("/about"):
             assert url == f"https://www.youtube.com/channel/{CHANNEL_ID}/about"
             assert 0 < timeout <= 3
@@ -131,7 +133,9 @@ def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypa
     async def download(*_):
         return json.dumps({"events": [{"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "Hola"}]}]})
 
-    monkeypatch.setattr(transcripts, "settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr(transcripts, "settings", lambda: Settings(
+        _env_file=None, youtube_cookies_file=tmp_path / "missing.cookies.txt",
+    ))
     monkeypatch.setattr(transcripts, "yt_dlp_metadata", metadata)
     monkeypatch.setattr(transcripts, "download_track", download)
     source = transcripts.load_transcript(VIDEO)
@@ -140,6 +144,61 @@ def test_transcript_import_keeps_channel_name_even_if_description_fails(monkeypa
     assert source["published_on"] == PUBLISHED_ON
     expected = CHANNEL_CONTEXT["channel_description"] if channel_available else None
     assert source.get("channel_description") == expected
+
+
+@pytest.mark.parametrize(("availability", "oversized", "error_code"), [
+    ("public", False, None),
+    ("public", True, "transcript_too_large"),
+    ("private", False, "video_unavailable"),
+])
+def test_authenticated_subtitles_use_a_temporary_cookie_copy(monkeypatch, tmp_path, availability, oversized, error_code):
+    original = tmp_path / "youtube.cookies.txt"
+    original.write_text("# Netscape HTTP Cookie File\n")
+    config = Settings(_env_file=None, youtube_cookies_file=original, max_subtitle_bytes=256)
+    temporary_files = []
+
+    def run(timeout, *options, file_limit=None):
+        cookies = Path(options[options.index("--cookies") + 1])
+        if "--print" in options:
+            assert cookies != original
+            assert cookies.read_text() == original.read_text()
+            temporary_files.append(cookies)
+            cookies.write_text("# Netscape HTTP Cookie File\n# Updated by the extractor\n")
+            return json.dumps({"formats": [], "video": {
+                "id": VIDEO, "duration": 20, "availability": availability,
+                "automatic_captions": {
+                    "es": [{"ext": "json3", "url": "https://www.youtube.com/api/timedtext?lang=es"}],
+                    "es-orig": [{"ext": "json3", "url": "https://www.youtube.com/api/timedtext?lang=es"}],
+                },
+            }}).encode()
+        assert availability == "public"
+        assert cookies == temporary_files[0]
+        assert "Updated by the extractor" in cookies.read_text()
+        assert "--write-auto-subs" in options and "--write-subs" not in options
+        assert options[options.index("--sub-langs") + 1] == r"^es\-orig$"
+        assert file_limit == config.max_subtitle_bytes + 1
+        subtitle = cookies.with_name("subtitle.es-orig.json3")
+        if oversized:
+            subtitle.write_bytes(b"x" * file_limit)
+            raise subprocess.CalledProcessError(1, "yt-dlp", stderr=b"File too large")
+        subtitle.write_text(json.dumps({
+            "events": [{"tStartMs": 0, "dDurationMs": 1000, "segs": [{"utf8": "Hola"}]}],
+        }))
+        return b""
+
+    monkeypatch.setattr(transcripts, "settings", lambda: config)
+    monkeypatch.setattr(transcripts, "run_yt_dlp", run)
+    if error_code:
+        with pytest.raises(HTTPException) as failure:
+            transcripts.load_transcript(VIDEO)
+        assert failure.value.detail["code"] == error_code
+    else:
+        source = transcripts.load_transcript(VIDEO)
+        assert (source["language"], source["kind"]) == ("es", "automatic")
+        assert [segment["text"] for segment in source["segments"]] == ["Hola"]
+        assert transcripts.list_subtitle_tracks(VIDEO) == source["subtitle_tracks"]
+    assert all(not path.exists() for path in temporary_files)
+    assert original.read_text() == "# Netscape HTTP Cookie File\n"
 
 
 def test_generation_instructions_respect_the_selected_knowledge_mode():
