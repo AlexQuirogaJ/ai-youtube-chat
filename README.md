@@ -2,6 +2,8 @@
 
 Conversa sobre vídeos de YouTube usando los subtítulos del tramo que selecciones. Inicia sesión con Google para recuperar tus chats, etiquetas y prompts guardados.
 
+[Documentación del proyecto](docs/README.md) · [Arquitectura C4](docs/architecture/overview.md)
+
 ## Ejecutar en local
 
 Los dos modos necesitan Docker en ejecución y usan `apps/api/.env`. Desde la raíz del repositorio, crea el archivo si aún no existe.
@@ -10,7 +12,7 @@ Los dos modos necesitan Docker en ejecución y usan `apps/api/.env`. Desde la ra
 test -f apps/api/.env || cp apps/api/.env.example apps/api/.env
 ```
 
-**En local sin ngrok**, pon `WEB_ORIGIN=http://localhost:5173` en `apps/api/.env` y abre la app en esa misma URL. Si el origen del navegador difiere de `WEB_ORIGIN`, acciones como cerrar sesión devuelven `403 invalid_origin`.
+**Para acceder por localhost**, pon `WEB_ORIGIN=http://localhost:5173` en `apps/api/.env` y abre la app en esa misma URL. Si el origen del navegador difiere de `WEB_ORIGIN`, acciones como cerrar sesión devuelven `403 invalid_origin`.
 
 Configura `GOOGLE_CLIENT_ID` para iniciar sesión y `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` y `MODEL_CONTEXT_WINDOW` para generar respuestas. [Configurar Google en local](docs/guides/google-sign-in-local.md) · [Configurar OpenRouter](apps/api/README.md#ejecutar-en-local)
 
@@ -76,6 +78,10 @@ Para iniciar sesión con Google desde la red local, sirve el frontend y `/api` b
 
 El archivo `compose.local.yaml` ejecuta FastAPI, Caddy y PostgreSQL. Caddy sirve el frontend y la API se conecta a PostgreSQL en `db:5432` dentro de la red de Docker.
 
+PostgreSQL guarda sus datos en `.data/postgres` dentro del repositorio. Para elegir otra carpeta, configura `POSTGRES_DATA_DIR` en el `.env` de la raíz a partir de [.env.example](.env.example). Puedes usar una ruta absoluta o una ruta relativa a `compose.local.yaml`.
+
+Si ya usabas este Compose con el volumen `ytchat-local_db`, los datos existentes siguen en ese volumen. Para seguir usándolos, exporta la base antes de arrancar con la nueva carpeta y restaura la copia en el nuevo contenedor.
+
 Si tienes Vite abierto en el puerto `5173`, páralo antes de iniciar Caddy. Desde la raíz del repositorio, ejecuta estos comandos en orden. Si alguno falla, corrige el error antes de continuar.
 
 1. Construye las imágenes.
@@ -112,7 +118,7 @@ docker compose -f compose.local.yaml logs --tail=100 api caddy db
 docker compose -f compose.local.yaml down
 ```
 
-Cada modo usa un volumen de PostgreSQL independiente.
+Cada modo almacena los datos de PostgreSQL por separado.
 
 ### Ejecutar en local con ngrok
 
@@ -148,6 +154,38 @@ docker compose -f compose.local.yaml up -d --wait api
 ```
 
 Abre la URL de **Forwarding** en el navegador. Puedes añadir `/api/ready` para comprobar la conexión con la API y PostgreSQL. Para volver a localhost, detén ngrok con `Ctrl+C`, restaura `WEB_ORIGIN=http://localhost:5173` y reinicia FastAPI o ejecuta de nuevo el comando de Compose.
+
+## Desplegar en un servidor local con Cloudflare Tunnel
+
+Combina `compose.local.yaml` con `compose.cloudflare.yaml`. El segundo archivo añade `cloudflared` a la misma red de Docker y configura FastAPI para el dominio público. Cloudflare sirve HTTPS y el conector reenvía el tráfico a Caddy por la red interna. Caddy sirve la web y `/api` bajo el mismo dominio. El túnel usa conexiones salientes, así que puedes mantener cerrados los puertos entrantes del router. [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
+
+1. Con el dominio gestionado en Cloudflare, abre **Networking → Tunnels**, crea un túnel y copia el token del conector. En **Routes**, añade una ruta **Published application** con tu hostname, por ejemplo `chat.midominio.es`, y el servicio `http://caddy:80`. En **Additional application settings → HTTP**, configura **HTTP Host Header** como `localhost`, que es el hostname que espera Caddy. [Configuración de la ruta y sus opciones de origen](https://developers.cloudflare.com/tunnel/platform/changelog/#2026-08-18)
+2. En el `.env` de la raíz del repositorio añade estas variables. Sustituye el dominio y el token por los de tu túnel y guarda el token únicamente en ese archivo local.
+
+   ```dotenv
+   YTCHAT_PUBLIC_ORIGIN=https://chat.midominio.es
+   CLOUDFLARE_TUNNEL_TOKEN=pega_aquí_el_token
+   ```
+
+3. Añade el mismo origen HTTPS en **Orígenes autorizados de JavaScript** del cliente OAuth que corresponde a `GOOGLE_CLIENT_ID`. En este modo, Compose toma `WEB_ORIGIN` de `YTCHAT_PUBLIC_ORIGIN`, por lo que puedes conservar el valor para localhost en `apps/api/.env`. [Configurar el inicio de sesión con Google](docs/guides/google-sign-in-local.md)
+4. Desde la raíz, prepara `apps/api/.env` y ejecuta los pasos de construcción y migración de [Aplicación completa con Docker Compose](#aplicación-completa-con-docker-compose). Usa este comando para el último paso, el arranque de todos los servicios.
+
+   ```sh
+   docker compose -f compose.local.yaml -f compose.cloudflare.yaml up -d --wait --no-build
+   ```
+
+5. Abre `https://chat.midominio.es/api/ready` y comprueba que devuelve `{"status":"ok"}`. Después, abre la web e inicia sesión con Google. Si el dominio no responde, consulta los logs del conector.
+
+   ```sh
+   docker compose -f compose.local.yaml -f compose.cloudflare.yaml logs --tail=100 cloudflared
+   ```
+
+Para volver al modo localhost, retira el contenedor del túnel y arranca con el archivo base. Ambas configuraciones usan el mismo directorio de datos de PostgreSQL.
+
+```sh
+docker compose -f compose.local.yaml -f compose.cloudflare.yaml rm --stop --force cloudflared
+docker compose -f compose.local.yaml up -d --wait
+```
 
 ## Desplegar en AWS
 

@@ -1,5 +1,7 @@
 # Despliegue AWS y datos
 
+> Referencia histórica. La documentación vigente está en [guía de EC2 con Docker Compose y Cloudflare](../guides/aws-deployment.md).
+
 **Propuesta archivada.** El despliegue actual usa EC2, Caddy y Cloudflare. [Guía de despliegue vigente](../guides/aws-deployment.md)
 
 Diagrama editable: [yt-chat-architecture.tldraw](diagrams/yt-chat-architecture.tldraw), página **«Despliegue AWS»**. Abrir con tldraw office.

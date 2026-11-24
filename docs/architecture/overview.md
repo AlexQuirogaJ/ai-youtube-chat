@@ -1,24 +1,20 @@
-# Arquitectura
+# Arquitectura de YT Chat
 
-**Estado:** frontend [React](../../apps/web/README.md) conectado a [FastAPI](../../apps/api/README.md) con sesión de Google y PostgreSQL en local. El despliegue en AWS está pendiente. Destino acordado: frontend en S3 y FastAPI en Lambda; yt-dlp para subtítulos y base de datos SQL para persistencia. Los componentes adicionales son propuestas.
+YT Chat usa React, FastAPI y PostgreSQL. Las vistas C4 recorren el sistema desde la experiencia de quien lo usa hasta las funciones que atienden sus peticiones. Los bloques Mermaid se editan en el mismo Markdown que los explica.
 
-## Vistas
-
-| Vista | Explicación | Página en tldraw |
+| Nivel | Vista | Qué explica |
 | --- | --- | --- |
-| Recorrido de vídeo y pregunta | [Flujo y responsabilidades](video-question-flow.md) | Flujo de vídeo y pregunta |
-| Despliegue y datos | [AWS](aws-deployment.md) | Despliegue AWS |
+| 1 | [Contexto del sistema](01-system-context.md) | Qué hace YT Chat y cómo participa cada sistema externo. |
+| 2 | [Contenedores](02-containers.md) | Qué se ejecuta en el navegador y en el servidor, y cómo viajan las peticiones en cada entorno. |
+| 3 | [Componentes](03-components.md) | Cómo colaboran React, FastAPI, Google Identity y PostgreSQL para iniciar, recuperar y cerrar una sesión. |
+| 4 | [Flujos de código](04-code-flows.md) | Acciones de React, rutas HTTP, argumentos, respuestas, ramas paralelas y enlaces a las funciones. |
 
-Ambas páginas están en [yt-chat-architecture.tldraw](diagrams/yt-chat-architecture.tldraw), con bloques y flechas nativos editables. La [guía del lienzo](canvas-guide.md) explica su mantenimiento.
+Para seguir una pregunta desde el formulario, abre [Enviar una pregunta](04-code-flows.md#enviar-una-pregunta). Para ejecutar la app o resolver problemas de conexión, consulta el [README](../../README.md#ejecutar-en-local) y la [guía de PostgreSQL](../guides/postgresql-connection.md).
 
-La primera vista explica preparación, rango y admisión de generación. La segunda sitúa interfaz, backend, persistencia y dependencias externas. El [alcance](../planning/APP_SPEC.md) distingue decisiones acordadas de cuestiones abiertas; los diagramas no representan infraestructura ya desplegada.
+## Referencias
 
-## Datos y decisiones
-
-[Backend en local y AWS](backend.md) describe la aplicación FastAPI compartida, el recorrido HTTP y las primeras pruebas de integración.
-
-[Persistencia SQL y migraciones](relational-data.md) define el modelo lógico propuesto y cómo evolucionarlo. SQL está acordado; PostgreSQL y el alojamiento están pendientes de confirmar. La [evaluación anterior de DynamoDB](../planning/archive/storage-options.md) se conserva como referencia histórica.
-
-## Mantenimiento
-
-Usar tldraw office como herramienta y el archivo `.tldraw` como fuente de los diagramas. Mantener las explicaciones enlazadas al actualizar una página. Por decisión del usuario, no se mantienen SVG ni PNG como diagramas publicados. Las versiones anteriores se conservan como copias locales en `diagrams/backups/legacy-exports/`, ignoradas por Git.
+- [Backend en local y AWS](backend.md)
+- [Inicio de sesión con Google](google-authentication.md)
+- [Despliegue en EC2 con Docker Compose y Cloudflare](../guides/aws-deployment.md)
+- [Entidades SQL vigentes](../../apps/api/app/models.py) y [migraciones](../../apps/api/migrations/versions/)
+- Material histórico de diseño. [Modelo lógico inicial](relational-data.md) · [Primer recorrido de vídeo y pregunta](video-question-flow.md) · [Propuesta anterior para AWS](aws-deployment.md) · [Lienzo original](canvas-guide.md)

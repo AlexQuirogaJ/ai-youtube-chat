@@ -1,5 +1,7 @@
 # Guía del lienzo de arquitectura
 
+> Referencia histórica. La documentación vigente está en [vistas C4 en Mermaid](overview.md).
+
 **Estado:** archivo nativo creado y guardado con tldraw office. Representa la arquitectura prevista; no demuestra un despliegue existente.
 
 ## Abrir y navegar

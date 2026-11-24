@@ -1,5 +1,7 @@
 # Recorrido de vídeo y pregunta
 
+> Referencia histórica. La documentación vigente está en [flujo de código de una pregunta](04-code-flows.md#enviar-una-pregunta).
+
 **Estado:** flujo definido para implementar; sin llamadas o despliegue validados.
 
 Diagrama editable: [yt-chat-architecture.tldraw](diagrams/yt-chat-architecture.tldraw), página **«Flujo de vídeo y pregunta»**. Abrir con tldraw office.

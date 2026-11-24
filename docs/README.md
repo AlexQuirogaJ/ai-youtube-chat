@@ -16,7 +16,7 @@ Guías archivadas del despliegue con Lambda y API Gateway mediante [SAM](guides/
 2. [Pantalla de vídeo y chat](planning/pages/video-chat.md): distribución, acciones y estados.
 3. [Reglas de transcripciones](planning/features/transcript-ingestion.md) y [respuestas fundamentadas](planning/features/grounded-chat.md).
 4. [Rango de contexto](planning/features/context-range.md), [cuenta e historial](planning/features/account-history.md) y [guardrails](planning/features/usage-guardrails.md).
-5. [Arquitectura propuesta](architecture/overview.md): responsabilidades y recorrido de datos.
+5. [Arquitectura C4](architecture/overview.md). Cuatro niveles, desde el contexto hasta las llamadas de código.
 6. [Roadmap](planning/ROADMAP.md): orden de trabajo y criterios de cierre.
 7. [Inicio de sesión con Google en local](guides/google-sign-in-local.md): registro del cliente OAuth y comprobaciones previstas para la integración.
 8. [PostgreSQL con Docker Compose y migraciones con Alembic](guides/postgresql-connection.md). Puertos, volumen de datos y significado de `DATABASE_URL`.
@@ -31,6 +31,10 @@ docs/
 ├── README.md
 ├── architecture/
 │   ├── overview.md
+│   ├── 01-system-context.md
+│   ├── 02-containers.md
+│   ├── 03-components.md
+│   ├── 04-code-flows.md
 │   ├── backend.md
 │   ├── google-authentication.md
 │   ├── video-question-flow.md
@@ -73,4 +77,4 @@ docs/
 
 Los nombres de archivos están en inglés y el contenido en español. Cada regla tiene un documento responsable; los demás enlazan a él. Se distinguen los estados **propuesto**, **implementado**, **validado** y **abierto**. Un plan o una imagen no demuestra implementación.
 
-Todavía no existen fichas de servicios, Q&A ni capturas de la app. La evaluación previa de almacenamiento se conserva como material histórico. Las áreas restantes se añadirán cuando haya contenido real. Los diagramas se editan en tldraw office y se guardan como `.tldraw`, sin generar SVG ni PNG. Las copias anteriores se conservan en `architecture/diagrams/backups/`, ignorado por Git. Ver la [guía del lienzo](architecture/canvas-guide.md).
+Todavía no existen fichas de servicios, Q&A ni capturas de la app. La evaluación previa de almacenamiento se conserva como material histórico. Las áreas restantes se añadirán cuando haya contenido real. Las vistas C4 se editan en los bloques Mermaid del Markdown. El [lienzo original](architecture/canvas-guide.md) queda como referencia histórica.

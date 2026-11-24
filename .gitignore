@@ -1,5 +1,6 @@
 /docs/architecture/diagrams/backups/
 /secrets/
+/.data/postgres/
 node_modules/
 dist/
 .env

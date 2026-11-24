@@ -48,12 +48,11 @@ services:
       POSTGRES_USER: ytchat
       POSTGRES_PASSWORD: ytchat-local
     volumes:
-      - db:/var/lib/postgresql/data
+      - type: bind
+        source: ${POSTGRES_DATA_DIR:-./.data/postgres}
+        target: /var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ytchat -d ytchat"]
       interval: 2s
       timeout: 3s
       retries: 15
-
-volumes:
-  db:
