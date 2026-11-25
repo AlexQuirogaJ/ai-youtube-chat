@@ -1,12 +1,31 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, BadgeCheck, BookmarkPlus, Clapperboard, ChevronDown, ExternalLink, FolderPen, Globe, ListFilter, MoreVertical, Play, Trash2, X } from 'lucide-react';
 import Markdown from 'react-markdown';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
+import { remarkAnswerMath } from '../lib/answerMath.js';
 import { errorMessage } from '../lib/api.js';
 import { formatDuration, subtitleTrackLabel } from '../lib/video.js';
 import { rehypeVideoCitations } from '../lib/videoCitations.js';
+import VideoCitation from './VideoCitation.jsx';
 import WordCount from './WordCount.jsx';
 
 const localTime = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit' });
+const answerMarkdown = {
+  skipHtml: true,
+  disallowedElements: ['a', 'img'],
+  unwrapDisallowed: true,
+  remarkPlugins: [remarkAnswerMath],
+  rehypePlugins: [rehypeKatex],
+};
+const CitationContext = createContext(null);
+const answerComponents = { 'video-citation': AnswerCitation };
+
+function AnswerCitation({ node }) {
+  const { videoId, onSeek } = useContext(CitationContext);
+  const { segments, punctuation, continued } = node.data;
+  return <VideoCitation segments={segments} punctuation={punctuation} continued={continued} videoId={videoId} onSeek={onSeek} />;
+}
 
 function resizeQuestion(textarea) {
   if (!textarea.offsetWidth) return;
@@ -44,20 +63,15 @@ function Answer({ turn, videoId, onSeek }) {
       {turn.insufficient_evidence && <p className="muted">Evidencia insuficiente en este tramo</p>}
       {!turn.answer && !turn.insufficient_evidence && <p className="muted">No se pudo verificar la respuesta del vídeo.</p>}
       {turn.answer && <div className="answer-text">
-        <Markdown skipHtml disallowedElements={['a', 'img']} unwrapDisallowed
-          rehypePlugins={[[rehypeVideoCitations, turn.citations, legacyMixedAnswer]]}
-          components={{ 'video-citation': ({ 'data-seconds': seconds, children }) => (
-            <a className="video-citation" href={`https://www.youtube.com/watch?v=${videoId}&t=${Math.floor(seconds)}s`}
-              aria-label={`Saltar a ${formatDuration(seconds)} en el vídeo`} onClick={event => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                onSeek(seconds);
-              }}>{children}</a>
-          ) }}>{turn.answer}</Markdown>
+        <CitationContext value={{ videoId, onSeek }}>
+          <Markdown {...answerMarkdown}
+            rehypePlugins={[[rehypeVideoCitations, turn.citations, legacyMixedAnswer], ...answerMarkdown.rehypePlugins]}
+            components={answerComponents}>{turn.answer}</Markdown>
+        </CitationContext>
       </div>}
       {turn.web_answer && <div className="web-supplement answer-text">
         <strong>Conocimiento externo</strong>
-        <Markdown skipHtml disallowedElements={['a', 'img']} unwrapDisallowed>{turn.web_answer}</Markdown>
+        <Markdown {...answerMarkdown}>{turn.web_answer}</Markdown>
       </div>}
       {turn.web_answer === '' && <p className="muted">No hay fuentes web disponibles para esta respuesta.</p>}
       {webSources.length > 0 && <div className="web-sources">

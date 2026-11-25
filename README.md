@@ -159,8 +159,8 @@ Abre la URL de **Forwarding** en el navegador. Puedes añadir `/api/ready` para 
 
 Combina `compose.local.yaml` con `compose.cloudflare.yaml`. El segundo archivo añade `cloudflared` a la misma red de Docker y configura FastAPI para el dominio público. Cloudflare sirve HTTPS y el conector reenvía el tráfico a Caddy por la red interna. Caddy sirve la web y `/api` bajo el mismo dominio. El túnel usa conexiones salientes, así que puedes mantener cerrados los puertos entrantes del router. [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
 
-1. Con el dominio gestionado en Cloudflare, abre **Networking → Tunnels**, crea un túnel y copia el token del conector. En **Routes**, añade una ruta **Published application** con tu hostname, por ejemplo `chat.midominio.es`, y el servicio `http://caddy:80`. En **Additional application settings → HTTP**, configura **HTTP Host Header** como `localhost`, que es el hostname que espera Caddy. [Configuración de la ruta y sus opciones de origen](https://developers.cloudflare.com/tunnel/platform/changelog/#2026-08-18)
-2. En el `.env` de la raíz del repositorio añade estas variables. Sustituye el dominio y el token por los de tu túnel y guarda el token únicamente en ese archivo local.
+1. Con el dominio gestionado en Cloudflare, abre **Networking → Tunnels**, crea un túnel y selecciona **Docker**. Copia el valor que aparece después de `--token` en el comando de **Install and Run**. Puedes obtenerlo mientras Cloudflare muestra **No connection detected yet**. Docker Compose arrancará el conector en el paso 4.
+2. En el `.env` de la raíz del repositorio, guarda el token y escribe el origen HTTPS que vas a publicar. Puedes elegir el hostname ahora y crear su ruta después de conectar el túnel. Escribe el origen sin barra final.
 
    ```dotenv
    YTCHAT_PUBLIC_ORIGIN=https://chat.midominio.es
@@ -174,7 +174,8 @@ Combina `compose.local.yaml` con `compose.cloudflare.yaml`. El segundo archivo a
    docker compose -f compose.local.yaml -f compose.cloudflare.yaml up -d --wait --no-build
    ```
 
-5. Abre `https://chat.midominio.es/api/ready` y comprueba que devuelve `{"status":"ok"}`. Después, abre la web e inicia sesión con Google. Si el dominio no responde, consulta los logs del conector.
+5. Cuando Cloudflare detecte el conector, pulsa **Continue**. En **Routes**, añade una ruta **Published application** con el hostname del paso 2, por ejemplo `chat.midominio.es`, y el servicio `http://caddy:80`. En **Additional application settings → HTTP**, configura **HTTP Host Header** como `localhost`, que es el hostname que espera Caddy. [Configuración de la ruta y sus opciones de origen](https://developers.cloudflare.com/tunnel/platform/changelog/#2026-08-18)
+6. Abre `https://chat.midominio.es/api/ready` y comprueba que devuelve `{"status":"ok"}`. Después, abre la web e inicia sesión con Google. Si Cloudflare sigue esperando al conector o el dominio no responde, consulta los logs del conector.
 
    ```sh
    docker compose -f compose.local.yaml -f compose.cloudflare.yaml logs --tail=100 cloudflared

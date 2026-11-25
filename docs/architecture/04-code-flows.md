@@ -38,7 +38,7 @@ En JSON, los UUID y fechas son cadenas. Los tiempos de vídeo son segundos y los
     - **API → Google ·** [`verify_google(credential: str, client_id: str) → dict`](../../apps/api/app/routes/auth.py#L67) verifica el ID token contra el client ID, consultando certificados de Google mediante `google-auth`. El handler valida `sub`, nonce y la lista de acceso si está configurada.
     - **API → PostgreSQL ·** Consume el intento con hash y nonce, crea o actualiza `Account`, sustituye la sesión anterior si existe y guarda la nueva. Responde con la cuenta y la cookie HttpOnly `ytchat_session`, y elimina la cookie del intento.
     - **Web ·** `onLogin(account: UserResponse) → void` actualiza App y monta Workspace.
-- **Web ·** [Acción «Cerrar sesión»](../../apps/web/src/components/Workspace.jsx#L423) → **POST `/api/auth/logout`**, sin cuerpo → **API ·** [`logout(request: Request) → Response`](../../apps/api/app/routes/auth.py#L152). Borra el registro de sesión si hay cookie y responde 204 con eliminación de la cookie. React desmonta Workspace.
+- **Web ·** [Acción «Cerrar sesión»](../../apps/web/src/components/Workspace.jsx#L423) → **POST `/api/auth/logout`**, sin cuerpo → **API ·** [`logout(request: Request) → Response`](../../apps/api/app/routes/auth.py#L152). Si llega `ytchat_session`, calcula el SHA-256 de su valor y borra la fila cuyo `token_hash` coincide (`sessions`). Responde `204` con un `Set-Cookie` que borra `ytchat_session` del navegador. React desmonta Workspace.
 
 ## Abrir el workspace o cambiar de chat
 

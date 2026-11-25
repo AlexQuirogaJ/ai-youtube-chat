@@ -106,6 +106,17 @@ def test_model_citations_accept_grouped_and_repeated_ids():
     assert verified_citations(reply, SOURCE["segments"]) == SOURCE["segments"][:2]
 
 
+def test_latex_brackets_are_preserved_and_do_not_count_as_citations():
+    answer = "Cuesta $5 o $10. El vídeo define $x[99]$ y $$y[98]$$ [1,2].\n\n$$\nx[0] = x[01]\n$$"
+    content = ModelReply(answer=answer, citations=[99], insufficient_evidence=False).model_dump_json()
+
+    reply = generation.parse_video_reply({"content": content}, SOURCE["segments"])
+
+    assert reply.answer == answer.replace("[1,2]", "[1, 2]")
+    assert reply.citations == [1, 2]
+    assert verified_citations(reply, SOURCE["segments"]) == SOURCE["segments"][:2]
+
+
 def test_model_citations_accept_insufficient_evidence_without_citations():
     reply = ModelReply(answer="El tramo no menciona ese tema.", citations=[], insufficient_evidence=True)
     assert verified_citations(reply, SOURCE["segments"]) == []
@@ -218,6 +229,9 @@ def test_generation_instructions_respect_the_selected_knowledge_mode():
     assert "Usa el historial solo para interpretar seguimientos" in video_only[0]["content"]
     assert "contexto externo verificable" in external[0]["content"]
     assert "answer en Markdown" in video_only[0]["content"]
+    for messages in (video_only, external):
+        assert "en LaTeX entre delimitadores $, por ejemplo $S_n$" in messages[0]["content"]
+        assert "entre delimitadores $$, cada uno en su propia línea" in messages[0]["content"]
 
 
 @pytest.mark.parametrize("today", [(2026, 12, 31), (2027, 1, 1)])

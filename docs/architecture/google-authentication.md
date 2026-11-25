@@ -98,7 +98,9 @@ sequenceDiagram
     F->>F: Verifica firma, emisor, audiencia y caducidad
     F->>D: Si el token es válido, comprueba el intento
     alt Credencial e intento válidos
-        F->>D: Consume el intento, vincula la cuenta y guarda el hash de sesión
+        F->>D: Borra el intento (login_attempts)<br/>y vincula la cuenta (accounts)
+        F->>D: Si llega la cookie de sesión,<br/>borra la anterior (sessions)
+        F->>D: Guarda el hash<br/>de la nueva sesión (sessions)
         F-->>R: 200 con perfil y Set-Cookie de sesión
     else Credencial o intento inválido
         F-->>R: 401 y solicitud de iniciar un nuevo intento
@@ -226,9 +228,12 @@ sequenceDiagram
         F->>D: Valida sesión y consulta chats de esa cuenta
         F-->>R: 200 con sus chats
         U->>R: Pulsa Cerrar sesión
-        R->>F: POST /api/auth/logout con cookie de sesión
-        F->>D: Revoca la sesión
-        F-->>R: 204 con Set-Cookie para borrar la cookie
+        R->>F: POST /api/auth/logout<br/>con ytchat_session si existe
+        opt Llega la cookie ytchat_session
+            F->>F: Calcula el SHA-256<br/>del valor de ytchat_session
+            F->>D: Borra la fila por<br/>token_hash (sessions)
+        end
+        F-->>R: 204 · Set-Cookie<br/>borra ytchat_session
         R->>R: Limpia perfil e historial mostrados
     else Sesión ausente, caducada o revocada
         F-->>R: 401
