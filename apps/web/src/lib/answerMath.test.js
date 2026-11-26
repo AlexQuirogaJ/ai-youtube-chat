@@ -34,3 +34,44 @@ test('preserves dollar amounts beside real formulas', () => {
   assert.match(html, /Cuesta \$5 o \$10\. A partir de \$20 usamos <span class="katex">/);
   assert.equal((html.match(/class="katex"/g) ?? []).length, 2);
 });
+
+test('renders equations on their own line in display mode after cited list items', () => {
+  const html = renderAnswer([
+    '- La variable $Z$ sigue esta relación [1, 2]:',
+    '',
+    '$$\\frac{Z}{\\sqrt{X^2/n}}$$',
+    '',
+    '- La segunda relación es [1]:',
+    '  $Z^2 \\sim \\chi^2_1$',
+  ].join('\n'));
+
+  assert.equal((html.match(/class="katex-display"/g) ?? []).length, 2);
+  assert.equal((html.match(/class="citation"/g) ?? []).length, 2);
+  assert.match(html, /La variable <span class="katex">/);
+  assert.match(html, /<mfrac>/);
+});
+
+test('restores LaTeX text commands decoded as tabs in saved answers', () => {
+  const source = JSON.parse(String.raw`"Distribución ($\text{Chi-Squared}$ o $\text{Ki-Square}$) [1].\n\n$$\nT = \\frac{1}{2} + \text{valor observado}\n$$"`);
+  const html = renderAnswer(source);
+
+  assert.match(html, /<mtext>Chi-Squared<\/mtext>/);
+  assert.match(html, /<mtext>Ki-Square<\/mtext>/);
+  assert.match(html, /<mtext>valor[\s\u00a0]observado<\/mtext>/);
+  assert.match(html, /<mfrac>/);
+  assert.match(html, /class="citation"/);
+});
+
+test('preserves the damaged text command when joining a split heading', () => {
+  const html = renderAnswer('### Distribución ($\n\text{Chi-Squared}$)\n\nTexto.');
+
+  assert.match(html, /<h3>Distribución \([\s\S]*<mtext>Chi-Squared<\/mtext>[\s\S]*\)<\/h3>/);
+});
+
+test('preserves valid math and literal text outside the math delimiters', () => {
+  const html = renderAnswer('`\text{literal}` y $ext{x}$ con $\\text{texto}$.');
+
+  assert.match(html, /<code>\text\{literal\}<\/code>/);
+  assert.match(html, /encoding="application\/x-tex">ext\{x\}<\/annotation>/);
+  assert.match(html, /<mtext>texto<\/mtext>/);
+});

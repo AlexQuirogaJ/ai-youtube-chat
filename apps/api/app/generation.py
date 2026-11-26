@@ -36,6 +36,8 @@ SYSTEM = (
     "no basta para sostener un dato. El historial solo sirve para entender la pregunta. "
     "Escribe el campo answer en Markdown. Usa listas, negrita y subtítulos cuando faciliten la lectura, "
     "sin encerrar toda la respuesta en un bloque de código. "
+    "En el JSON de answer, escribe dos barras invertidas para cada barra de un comando LaTeX, "
+    r'por ejemplo "$\\text{Chi-Squared}$". '
     "Si la evidencia del tramo es insuficiente para la pregunta, marca insufficient_evidence y explica qué falta "
     "sin completar la información con hechos de fuera del tramo. "
 )

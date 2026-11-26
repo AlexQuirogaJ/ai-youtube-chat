@@ -229,6 +229,7 @@ def test_generation_instructions_respect_the_selected_knowledge_mode():
     assert "Usa el historial solo para interpretar seguimientos" in video_only[0]["content"]
     assert "contexto externo verificable" in external[0]["content"]
     assert "answer en Markdown" in video_only[0]["content"]
+    assert r'$\\text{Chi-Squared}$' in video_only[0]["content"]
     for messages in (video_only, external):
         assert "en LaTeX entre delimitadores $, por ejemplo $S_n$" in messages[0]["content"]
         assert "entre delimitadores $$, cada uno en su propia línea" in messages[0]["content"]
