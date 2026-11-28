@@ -36,4 +36,4 @@ flowchart LR
   - **YT Chat** recupera los turnos y vuelve a mostrar el vídeo con el rango guardado.
   - Si la persona pulsa una cita del vídeo, el reproductor de **YouTube** salta al instante citado.
 
-[Índice de arquitectura](overview.md) · [Nivel 2 · Contenedores](02-containers.md)
+[Índice de arquitectura](../overview.md) · [Nivel 2 · Contenedores](02-containers.md)

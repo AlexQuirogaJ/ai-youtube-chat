@@ -2,7 +2,7 @@
 
 **Guía archivada.** Los comandos corresponden a la revisión `b32968b1ca84`, que conserva la plantilla SAM y el Dockerfile de Lambda. [Guía de despliegue vigente](../aws-deployment.md)
 
-Esta guía lleva una demo de acceso restringido a una URL HTTPS. CloudFront sirve React desde S3 y envía `/api/*` a API Gateway y Lambda. Lambda guarda los datos en RDS PostgreSQL y lee las credenciales desde Secrets Manager. [Arquitectura y enrutamiento](../../architecture/aws-deployment.md#enrutamiento-http-en-aws)
+Esta guía lleva una demo de acceso restringido a una URL HTTPS. CloudFront sirve React desde S3 y envía `/api/*` a API Gateway y Lambda. Lambda guarda los datos en RDS PostgreSQL y lee las credenciales desde Secrets Manager. [Arquitectura y enrutamiento](../../architecture/archive/aws-lambda-proposal.md#enrutamiento-http-en-aws)
 
 La plantilla SAM (`apps/api/template.yaml` en esa revisión) crea Lambda y HTTP API. La guía configura los demás recursos por separado y arranca con una base de datos vacía. Los chats y las cuentas se crean en AWS a medida que se usa la demo.
 

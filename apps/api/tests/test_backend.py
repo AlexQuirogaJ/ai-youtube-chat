@@ -18,6 +18,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from app import generation, main, transcripts
+from app.citation_excerpts import citation_excerpt
 from app.config import Settings, settings
 from app.db import engine
 from app.errors import error
@@ -56,6 +57,20 @@ def test_transcript_input_and_normalization():
     assert subtitle_tracks(metadata)[("es", "manual")]["url"] == track_url
     event = {"tStartMs": 1000, "dDurationMs": 500, "segs": [{"utf8": " hola\n mundo "}]}
     assert normalize({"events": [event, event]}, 2) == [{"id": 1, "start": 1, "end": 1.5, "text": "hola mundo"}]
+
+
+@pytest.mark.parametrize(("texts", "index", "language", "expected"), [
+    (["Primero. Después, el valor", "subió a 3.5", "puntos: otro dato."], 1, "es", "el valor subió a 3.5 puntos:"),
+    (["Introducción:", "Una frase completa.", "Es otra frase."], 1, "es", "Una frase completa."),
+    (["sin signos", "texto citado", "sigue sin signos"], 1, "es", "texto citado"),
+    (["Empieza la", "frase. Luego sigue"], 0, "es", "Empieza la frase."),
+    (["Antes. Termina", "aquí"], 1, "es", "Termina aquí"),
+    (["Empieza aquí", ", luego continúa."], 0, "es", "Empieza aquí,"),
+    (["前の文。これは", "字幕の", "例です。次の文"], 1, "ja", "これは字幕の例です。"),
+])
+def test_citation_excerpt(texts, index, language, expected):
+    segments = [{"id": identifier, "text": text} for identifier, text in enumerate(texts, 1)]
+    assert citation_excerpt(segments[index], segments, language) == expected
 
 
 def test_subtitle_priority_and_automatic_aliases():
@@ -107,7 +122,12 @@ def test_model_citations_accept_grouped_and_repeated_ids():
 
 
 def test_latex_brackets_are_preserved_and_do_not_count_as_citations():
-    answer = "Cuesta $5 o $10. El vídeo define $x[99]$ y $$y[98]$$ [1,2].\n\n$$\nx[0] = x[01]\n$$"
+    answer = "Cuesta $5 o $10. El vídeo define $x[99]$ y $$y[98]$$ [1,2].\n\n" + r"""$$
+\begin{aligned}
+x[0] &= x[01] \\
+     &= \frac{2}{3}
+\end{aligned}
+$$"""
     content = ModelReply(answer=answer, citations=[99], insufficient_evidence=False).model_dump_json()
 
     reply = generation.parse_video_reply({"content": content}, SOURCE["segments"])
@@ -229,10 +249,16 @@ def test_generation_instructions_respect_the_selected_knowledge_mode():
     assert "Usa el historial solo para interpretar seguimientos" in video_only[0]["content"]
     assert "contexto externo verificable" in external[0]["content"]
     assert "answer en Markdown" in video_only[0]["content"]
-    assert r'$\\text{Chi-Squared}$' in video_only[0]["content"]
+    example = video_only[0]["content"].split("Ejemplo de una cadena JSON con un bloque de varias líneas: ", 1)[1]
+    latex, _ = json.JSONDecoder().raw_decode(example)
+    assert latex.startswith("$$\n" + r"\begin{aligned}" + "\n")
+    assert r"\frac{a+b}{c}" in latex
+    assert r"\\" + "\n" in latex
+    assert latex.endswith("\n" + r"\end{aligned}" + "\n$$")
     for messages in (video_only, external):
         assert "en LaTeX entre delimitadores $, por ejemplo $S_n$" in messages[0]["content"]
         assert "entre delimitadores $$, cada uno en su propia línea" in messages[0]["content"]
+        assert "igualdades, sustituciones y transformaciones necesarias hasta llegar al resultado" in messages[0]["content"]
 
 
 @pytest.mark.parametrize("today", [(2026, 12, 31), (2027, 1, 1)])
@@ -646,12 +672,14 @@ def test_switching_subtitles_preserves_range_and_previous_turn_source(postgres, 
         {**selection, "locale": "ja", "name": "Japanese"},
     ]
     japanese = [{"id": 1, "start": 0, "end": 5, "text": "日本語の字幕"}]
+    spanish = [SOURCE["segments"][0], {**SOURCE["segments"][1], "text": "en el vídeo. Otra frase."}]
+    spanish_citations = [{**spanish[0], "excerpt": "Contenido permitido en el vídeo."}]
     alternate = {**SOURCE, **selection, "version": "b" * 64, "segments": japanese}
 
     def load(identifier, requested=None):
         assert identifier == VIDEO
         if requested is None:
-            return {**SOURCE, "subtitle_tracks": available}
+            return {**SOURCE, "segments": spanish, "subtitle_tracks": available}
         if requested == ("ja", "automatic"):
             return {**alternate, "subtitle_tracks": available}
         raise error(422, "subtitle_track_unavailable")
@@ -673,7 +701,7 @@ def test_switching_subtitles_preserves_range_and_previous_turn_source(postgres, 
 
     initial = client.patch(f"{path}/range", json={"start": 0, "end": 5}).json()
     first = {"operation_id": str(uuid4()), "question": "Pregunta", "context_version": initial["context_version"]}
-    assert client.post(f"{path}/turns", json=first).json()["citations"] == SOURCE["segments"][:1]
+    assert client.post(f"{path}/turns", json=first).json()["citations"] == spanish_citations
     before_failure = client.get(path).json()
     assert client.patch(f"{path}/subtitles", json={**selection, "language": "ru"}).status_code == 422
     assert client.get(path).json() == before_failure
@@ -696,8 +724,11 @@ def test_switching_subtitles_preserves_range_and_previous_turn_source(postgres, 
     assert [(item["language"], item["source_version"]) for item in history] == [
         ("ja", alternate["version"]), ("es", SOURCE["version"]),
     ]
-    assert client.get(f"{path}/operations/{first['operation_id']}").json()["source_version"] == SOURCE["version"]
-    assert client.post(f"{path}/turns", json=first).json()["source_version"] == SOURCE["version"]
+    assert history[1]["citations"] == spanish_citations
+    original = client.get(f"{path}/operations/{first['operation_id']}").json()
+    assert original["source_version"] == SOURCE["version"]
+    assert original["citations"] == spanish_citations
+    assert client.post(f"{path}/turns", json=first).json()["citations"] == spanish_citations
 
     refresh_path = f"{path}/subtitles/refresh"
     same = client.post(refresh_path)

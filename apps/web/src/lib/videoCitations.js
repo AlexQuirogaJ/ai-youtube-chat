@@ -37,7 +37,7 @@ export function rehypeVideoCitations(citations, hide = false) {
         if (verified.length === identifiers.length) {
           const references = [...new Set(verified.map(({ segment }) => segment))];
           const end = group.index + group[0].length;
-          const punctuation = references.length > 1 ? child.value.slice(end).match(/^[.,;:!?]+/)?.[0] ?? '' : '';
+          const punctuation = child.value.slice(end).match(/^[.,;:!?]+/)?.[0] ?? '';
           const nextOffset = end + punctuation.length;
           const rest = child.value.slice(nextOffset).replace(/^[ \t]+/, '');
           const next = siblings[childIndex + 1];

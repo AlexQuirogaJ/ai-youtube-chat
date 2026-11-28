@@ -68,6 +68,30 @@ test('preserves the damaged text command when joining a split heading', () => {
   assert.match(html, /<h3>Distribución \([\s\S]*<mtext>Chi-Squared<\/mtext>[\s\S]*\)<\/h3>/);
 });
 
+test('restores a legacy text label when the tab is missing', () => {
+  const html = renderAnswer('### Distribución Chi-cuadrada ($ext{Chi-Squared}$)\n\nUsa $ext{valor esperado}$ [1].');
+
+  assert.match(html, /<h3>Distribución Chi-cuadrada \([\s\S]*<mtext>Chi-Squared<\/mtext>[\s\S]*\)<\/h3>/);
+  assert.match(html, /<mtext>valor[\s\u00a0]esperado<\/mtext>/);
+  assert.match(html, /class="citation"/);
+});
+
+test('renders a multiline LaTeX derivation with equation rows and a separate citation', () => {
+  const html = renderAnswer(String.raw`El vídeo da las premisas [1].
+
+$$
+\begin{aligned}
+T[2] &= \frac{Z}{\sqrt{X^2/n}} \\
+     &\sim t_n
+\end{aligned}
+$$`);
+
+  assert.match(html, /class="katex-display"/);
+  assert.equal((html.match(/<mtr>/g) ?? []).length, 2);
+  assert.match(html, /<mfrac>/);
+  assert.equal((html.match(/class="citation"/g) ?? []).length, 1);
+});
+
 test('preserves valid math and literal text outside the math delimiters', () => {
   const html = renderAnswer('`\text{literal}` y $ext{x}$ con $\\text{texto}$.');
 

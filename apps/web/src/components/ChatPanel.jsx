@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, BadgeCheck, BookmarkPlus, Clapperboard, ChevronDown, ExternalLink, FolderPen, Globe, ListFilter, MoreVertical, Play, Trash2, X } from 'lucide-react';
+import { ArrowUp, BadgeCheck, BookmarkPlus, Clapperboard, ChevronDown, ExternalLink, FileDown, FolderPen, Globe, ListFilter, MoreVertical, Trash2, X } from 'lucide-react';
 import Markdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
+import remarkGfm from 'remark-gfm';
 import 'katex/dist/katex.min.css';
 import { remarkAnswerMath } from '../lib/answerMath.js';
 import { errorMessage } from '../lib/api.js';
-import { formatDuration, subtitleTrackLabel } from '../lib/video.js';
+import { formatDuration } from '../lib/video.js';
 import { rehypeVideoCitations } from '../lib/videoCitations.js';
 import VideoCitation from './VideoCitation.jsx';
 import WordCount from './WordCount.jsx';
@@ -15,11 +16,18 @@ const answerMarkdown = {
   skipHtml: true,
   disallowedElements: ['a', 'img'],
   unwrapDisallowed: true,
-  remarkPlugins: [remarkAnswerMath],
+  remarkPlugins: [remarkGfm, remarkAnswerMath],
   rehypePlugins: [rehypeKatex],
 };
 const CitationContext = createContext(null);
-const answerComponents = { 'video-citation': AnswerCitation };
+const answerComponents = { table: AnswerTable, 'video-citation': AnswerCitation };
+const chatMenu = Symbol('chat actions');
+
+function AnswerTable({ children }) {
+  return <div className="answer-table-scroll" role="region" aria-label="Tabla de la respuesta" tabIndex={0}>
+    <table>{children}</table>
+  </div>;
+}
 
 function AnswerCitation({ node }) {
   const { videoId, onSeek } = useContext(CitationContext);
@@ -45,21 +53,10 @@ function Answer({ turn, videoId, onSeek }) {
   const { start, end } = turn.range;
   const webSources = turn.web_sources ?? [];
   const legacyMixedAnswer = turn.web_answer == null && webSources.length > 0;
-  const videoCitations = legacyMixedAnswer ? [] : turn.citations;
   return <div className="assistant-message">
     <div className="assistant-heading"><span className="ai-avatar">IA</span><strong>YT Chat</strong>
       <span className="response-range"><BadgeCheck size={13} /><span className="desktop-label">Tramo </span>{formatDuration(start)}–{formatDuration(end)}</span></div>
     <div className="answer-card">
-      {videoCitations.length > 0 && <details className="evidence">
-        <summary className="evidence-heading">
-          Evidencias en los subtítulos ({videoCitations.length})
-          <ChevronDown size={16} aria-hidden="true" />
-        </summary>
-        {turn.language && <p className="muted evidence-track">{subtitleTrackLabel(turn.language, turn.subtitle_kind)}</p>}
-        {videoCitations.map(segment => <button className="evidence-card" type="button" key={segment.id} onClick={() => onSeek(segment.start)}>
-          <span className="timestamp"><Play size={11} />{formatDuration(segment.start)}</span><q>{segment.text}</q><ExternalLink className="evidence-external" size={15} />
-        </button>)}
-      </details>}
       {turn.insufficient_evidence && <p className="muted">Evidencia insuficiente en este tramo</p>}
       {!turn.answer && !turn.insufficient_evidence && <p className="muted">No se pudo verificar la respuesta del vídeo.</p>}
       {turn.answer && <div className="answer-text">
@@ -71,7 +68,7 @@ function Answer({ turn, videoId, onSeek }) {
       </div>}
       {turn.web_answer && <div className="web-supplement answer-text">
         <strong>Conocimiento externo</strong>
-        <Markdown {...answerMarkdown}>{turn.web_answer}</Markdown>
+        <Markdown {...answerMarkdown} components={answerComponents}>{turn.web_answer}</Markdown>
       </div>}
       {turn.web_answer === '' && <p className="muted">No hay fuentes web disponibles para esta respuesta.</p>}
       {webSources.length > 0 && <div className="web-sources">
@@ -87,28 +84,40 @@ function Answer({ turn, videoId, onSeek }) {
 }
 
 export default function ChatPanel({ chat, selectedRange, wordCount, turns, turnsError, loading, busy, sending, pending,
-  rangeStatus, onRetry, onClear, onDeleteTurn, chatToggle, mobileNavigation, onSeek, prompts, onOpenPrompts, onSend }) {
+  rangeStatus, onRetry, onClear, onExport, onDeleteTurn, chatToggle, mobileNavigation, onSeek, prompts, onOpenPrompts, onSend }) {
   const [draft, setDraft] = useState('');
   const [selected, setSelected] = useState(null);
   const [preview, setPreview] = useState(false);
   const previewId = useId();
   const [allowExternalKnowledge, setAllowExternalKnowledge] = useState(false);
-  const [turnMenu, setTurnMenu] = useState(null);
+  const [openMenu, setOpenMenu] = useState(null);
+  const [submittedTurn, setSubmittedTurn] = useState(null);
   const question = useRef(null);
-  const bottom = useRef(null);
+  const messages = useRef(null);
+  const latestTurn = useRef(null);
   const operation = useRef(null);
-  const turnActions = useRef(null);
-  const lastTurn = turns.at(-1);
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }); }, [lastTurn?.id, lastTurn?.status, sending]);
+  const menuActions = useRef(null);
+  const visibleTurns = sending && submittedTurn && !turns.some(turn => turn.operation_id === submittedTurn.operation_id)
+    ? [...turns, submittedTurn]
+    : turns;
+  const lastTurn = visibleTurns.at(-1);
+  const lastTurnKey = lastTurn?.operation_id ?? lastTurn?.id;
   useEffect(() => {
-    if (!turnMenu) return;
+    if (!openMenu) return;
     function closeOnOutsidePress(event) {
-      if (!turnActions.current?.contains(event.target)) setTurnMenu(null);
+      if (!menuActions.current?.contains(event.target)) setOpenMenu(null);
     }
     document.addEventListener('pointerdown', closeOnOutsidePress);
     return () => document.removeEventListener('pointerdown', closeOnOutsidePress);
-  }, [turnMenu]);
+  }, [openMenu]);
   useLayoutEffect(() => { resizeQuestion(question.current); }, [draft]);
+  useLayoutEffect(() => {
+    const panel = messages.current;
+    const turn = latestTurn.current;
+    if (!turn || !panel.clientHeight) return;
+    const paddingTop = parseFloat(getComputedStyle(panel).paddingTop);
+    panel.scrollTop += turn.getBoundingClientRect().top - panel.getBoundingClientRect().top - paddingTop;
+  }, [lastTurnKey]);
   useLayoutEffect(() => {
     const textarea = question.current;
     let questionWidth;
@@ -128,7 +137,8 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
   const maxLength = chosen ? 2000 : 8000;
   const blocked = !chat || loading || Boolean(turnsError) || busy || pending || Boolean(rangeStatus);
   const canSend = !blocked && Boolean(draft.trim() || chosen) && draft.trim().length <= maxLength;
-  const empty = !loading && !turnsError && !turns.length;
+  const empty = !loading && !turnsError && !visibleTurns.length;
+  const chatActionsDisabled = !chat || !turns.length || busy || pending;
   const rangeNotice = rangeStatus && <p className="range-status muted" role="status">{rangeStatus}</p>;
 
   function selectPrompt(id) {
@@ -136,19 +146,38 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
     setPreview(false);
   }
 
-  function closeTurnMenu() {
-    turnActions.current?.querySelector('button')?.focus();
-    setTurnMenu(null);
+  function closeMenu() {
+    menuActions.current?.querySelector('button')?.focus();
+    setOpenMenu(null);
+  }
+
+  function dismissMenuOnEscape(event) {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeMenu();
+    }
   }
 
   async function submit(event) {
     event.preventDefault();
     if (!canSend) return;
-    const signature = JSON.stringify([chat.contextVersion, chosen?.id, draft.trim(), allowExternalKnowledge]);
+    const text = draft.trim();
+    const signature = JSON.stringify([chat.contextVersion, chosen?.id, text, allowExternalKnowledge]);
     if (operation.current?.signature !== signature) {
       operation.current = { signature, id: crypto.randomUUID() };
     }
-    if (await onSend(draft.trim(), chosen, operation.current.id, allowExternalKnowledge)) {
+    const operationId = operation.current.id;
+    setSubmittedTurn({
+      id: operationId,
+      operation_id: operationId,
+      question: text,
+      prompt: chosen,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    });
+    const sent = await onSend(text, chosen, operationId, allowExternalKnowledge);
+    setSubmittedTurn(null);
+    if (sent) {
       operation.current = null;
       setDraft('');
     }
@@ -156,7 +185,7 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
 
   return <div id="chat-panel" className="chat-panel">
     {chatToggle && <div className="chat-toggle-overlay">{chatToggle}</div>}
-    <section id="chat-messages" className="messages" aria-label="Conversación" aria-live="polite">
+    <section ref={messages} id="chat-messages" className="messages" aria-label="Conversación" aria-live="polite">
       {!empty && rangeNotice}
       {loading && <div className="chat-empty"><p>Cargando conversación…</p></div>}
       {turnsError && <div className="chat-empty"><p role="alert">{turnsError}</p><button className="secondary" onClick={onRetry}>Reintentar</button></div>}
@@ -164,28 +193,24 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
         <h3>{chat ? 'Elige un tramo y empieza a preguntar' : 'Todo empieza con un vídeo'}</h3>
         {rangeNotice}
       </div>}
-      {turns.map(turn => <div className="turn" key={turn.id}>
+      {visibleTurns.map(turn => <div className="turn" key={turn.operation_id ?? turn.id} ref={turn === lastTurn ? latestTurn : null}>
         <div className="user-message">
           <div className="message-meta">
             <span>Tú · <time dateTime={turn.created_at}>{localTime.format(new Date(turn.created_at))}</time></span>
-            <div className="turn-actions" ref={turnMenu === turn.id ? turnActions : null} onKeyDown={event => {
-              if (event.key === 'Escape' && turnMenu === turn.id) {
-                event.stopPropagation();
-                closeTurnMenu();
-              }
-            }}>
+            <div className="turn-actions" ref={openMenu === turn.id ? menuActions : null}
+              onKeyDown={openMenu === turn.id ? dismissMenuOnEscape : undefined}>
               <button className="icon-button" type="button" disabled={busy} aria-label="Opciones del mensaje"
-                title="Opciones del mensaje" aria-expanded={turnMenu === turn.id}
-                onClick={() => setTurnMenu(current => current === turn.id ? null : turn.id)}>
+                title="Opciones del mensaje" aria-expanded={openMenu === turn.id}
+                onClick={() => setOpenMenu(current => current === turn.id ? null : turn.id)}>
                 <MoreVertical size={17} aria-hidden="true" />
               </button>
-              {turnMenu === turn.id && <div className="dropdown turn-dropdown">
+              {openMenu === turn.id && <div className="dropdown turn-dropdown">
                 <button type="button" onClick={() => {
-                  closeTurnMenu();
+                  closeMenu();
                   onOpenPrompts(selectPrompt, [turn.prompt?.instructions, turn.question].filter(Boolean).join('\n\n'));
                 }}><BookmarkPlus size={15} aria-hidden="true" />Añadir a mis prompts</button>
                 <button type="button" className="danger" disabled={busy || pending} onClick={() => {
-                  closeTurnMenu();
+                  closeMenu();
                   onDeleteTurn(turn.id);
                 }}><Trash2 size={15} aria-hidden="true" />Eliminar pregunta y respuesta</button>
               </div>}
@@ -196,8 +221,6 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
         </div>
         <Answer turn={turn} videoId={chat?.videoId} onSeek={onSeek} />
       </div>)}
-      {sending && <div className="pending-message" role="status"><span className="ai-avatar">IA</span><p>Generando respuesta…</p></div>}
-      <div ref={bottom} />
     </section>
     <div className="composer">
       <div className="composer-controls">
@@ -207,7 +230,7 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
             disabled={busy} onClick={() => onOpenPrompts(selectPrompt)}>
             <FolderPen size={18} aria-hidden="true" />
             <span className="desktop-label">Mis prompts</span>
-            <span className="composer-mobile-label">Prompts</span>
+            <span className="composer-compact-label">Prompts</span>
             <ChevronDown className="desktop-label" size={13} aria-hidden="true" />
           </button>
           <button className="secondary switch-button" type="button" role="switch" aria-checked={allowExternalKnowledge}
@@ -215,14 +238,33 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
             disabled={!chat || busy || pending} onClick={() => setAllowExternalKnowledge(value => !value)}>
             <Globe size={18} aria-hidden="true" />
             <span className="desktop-label">Expandir fuente</span>
-            <span className="composer-mobile-label">Expandir</span>
+            <span className="composer-compact-label">Expandir</span>
           </button>
-          <button className="secondary danger clear-chat-button" type="button" aria-label="Limpiar chat" title="Limpiar chat"
-            onClick={onClear} disabled={!turns.length || busy || pending}><Trash2 size={18} aria-hidden="true" /></button>
+          <div className="chat-actions" ref={openMenu === chatMenu ? menuActions : null}
+            onKeyDown={openMenu === chatMenu ? dismissMenuOnEscape : undefined}>
+            <button className="secondary chat-options-button" type="button" aria-label="Opciones del chat"
+              title="Opciones del chat" aria-expanded={openMenu === chatMenu} disabled={chatActionsDisabled}
+              onClick={() => setOpenMenu(current => current === chatMenu ? null : chatMenu)}>
+              <MoreVertical size={18} aria-hidden="true" />
+            </button>
+            {openMenu === chatMenu && <div className="dropdown chat-dropdown">
+              <button type="button" disabled={chatActionsDisabled} onClick={() => {
+                closeMenu();
+                onExport();
+              }}><FileDown size={15} aria-hidden="true" />Exportar a Markdown</button>
+              <button type="button" className="danger" disabled={chatActionsDisabled} onClick={() => {
+                closeMenu();
+                onClear();
+              }}><Trash2 size={15} aria-hidden="true" />Limpiar chat</button>
+            </div>}
+          </div>
         </div>
         <div className="composer-context">
           <div className="composer-range">
-            <span className="composer-range-label"><Clapperboard size={14} aria-hidden="true" />Tramo</span>
+            <span className="composer-range-label">
+              <Clapperboard size={14} aria-hidden="true" />
+              <span className="composer-range-caption">Tramo</span>
+            </span>
             <span className="composer-range-details">
               <strong>{range}</strong>
               {selectedRange && <span className="composer-word-count" title="Número de palabras en los subtítulos completos del tramo">

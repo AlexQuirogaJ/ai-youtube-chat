@@ -9,6 +9,7 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import defer
 
+from ..citation_excerpts import citation_excerpt
 from ..config import settings
 from ..db import db_session
 from ..errors import error
@@ -54,9 +55,13 @@ def reserve_quota(db, account_id, day):
 
 
 def show_turn(turn, source):
+    citations = []
+    for citation in turn.citations:
+        excerpt = citation_excerpt(citation, source.segments, source.language)
+        citations.append({**citation, "excerpt": excerpt} if excerpt != citation["text"] else citation)
     return {
         "id": turn.id, "operation_id": turn.operation_id, "question": turn.question,
-        "prompt": turn.prompt_snapshot, "answer": turn.answer, "citations": turn.citations,
+        "prompt": turn.prompt_snapshot, "answer": turn.answer, "citations": citations,
         "web_answer": turn.web_answer, "web_sources": turn.web_sources,
         "source_version": source.version, "video_id": source.video_id,
         "language": source.language, "subtitle_kind": source.kind,

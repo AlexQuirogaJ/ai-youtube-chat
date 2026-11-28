@@ -67,16 +67,21 @@ function TimeField({ className, label, value, min, max, step, stepLabel, onChang
   </div>;
 }
 
-function RangePanel({ chat, draft, error, onRange, onRetry, disabled, playbackTime, wordCount }) {
+function RangePanel({ chat, draft, error, onRange, onRetry, disabled, playbackTime, onPlaybackSeek, wordCount }) {
   const stepId = useId();
+  const rangeTrack = useRef(null);
   const [step, setStep] = useState(10);
   const [stepUnit, setStepUnit] = useState('seconds');
   const [stepInput, setStepInput] = useState(null);
+  const [playbackDrag, setPlaybackDrag] = useState(null);
   const { duration } = chat;
   const { start, end } = draft ?? chat;
   const unit = stepUnits[stepUnit];
   const stepSeconds = Math.min(duration, step * unit.seconds);
   const stepLabel = `${step} ${unit.name}${step === 1 ? '' : 's'}`;
+  const currentTime = playbackTime === null ? null : Math.min(playbackDrag?.time ?? playbackTime, duration);
+  if (playbackTime === null && playbackDrag) setPlaybackDrag(null);
+
   function adjustStep(direction) {
     setStep(value => value + direction);
     setStepInput(null);
@@ -87,21 +92,85 @@ function RangePanel({ chat, draft, error, onRange, onRetry, disabled, playbackTi
     onRange(side === 'start' ? value : start, side === 'end' ? value : end);
     return true;
   }
+
+  function adjustPlayback(direction) {
+    if (playbackTime === null) return;
+    const next = Math.max(0, Math.min(duration, playbackTime + direction * stepSeconds));
+    if (next !== playbackTime) onPlaybackSeek(next);
+  }
+
+  function startPlaybackDrag(event) {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setPlaybackDrag({ startX: event.clientX, startTime: currentTime, time: currentTime });
+  }
+
+  function movePlaybackDrag(event) {
+    if (!playbackDrag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const { width } = rangeTrack.current.getBoundingClientRect();
+    const { startX, startTime } = playbackDrag;
+    const time = Math.max(0, Math.min(duration, startTime + ((event.clientX - startX) / width) * duration));
+    if (event.type === 'pointerup') {
+      setPlaybackDrag(null);
+      if (time !== startTime) onPlaybackSeek(time);
+    } else {
+      setPlaybackDrag({ ...playbackDrag, time });
+    }
+  }
+
+  function handlePlaybackKey(event) {
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowDown': adjustPlayback(-1); break;
+      case 'ArrowRight':
+      case 'ArrowUp': adjustPlayback(1); break;
+      case 'Home': onPlaybackSeek(0); break;
+      case 'End': onPlaybackSeek(duration); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
   const length = Math.min(1, duration);
   const maxStart = Math.max(0, end - length);
   const minEnd = Math.min(duration, start + length);
-  const playbackPosition = playbackTime === null ? null : Math.min(1, playbackTime / duration);
-
   return <div className="range-card">
     <div className="range-heading">
       <h2><InfoTooltip placement="start" content="Cada pregunta usa los subtítulos del tramo seleccionado. Los cambios se guardan automáticamente.">
-        <SlidersHorizontal size={19} aria-hidden="true" />Tramo para las próximas preguntas
+        <SlidersHorizontal size={17} aria-hidden="true" />Tramo para preguntas
       </InfoTooltip></h2>
-      <button className="text-button" type="button" disabled={disabled} onClick={() => onRange(0, duration)}><RotateCcw size={14} />Todo el vídeo</button>
+      <div className="range-step">
+        <label htmlFor={stepId}>Paso</label>
+        <div className="time-spinner range-step-control">
+          <TimeAdjustButton label="paso" amount={`1 ${unit.name}`} direction={-1}
+            onAdjust={adjustStep} disabled={disabled || step <= 1} />
+          <div className="range-step-amount">
+            <input id={stepId} type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" value={stepInput ?? step}
+              disabled={disabled} aria-label={`Paso en ${unit.name}s`} onChange={event => {
+                const { value, valueAsNumber } = event.currentTarget;
+                setStepInput(value);
+                if (Number.isSafeInteger(valueAsNumber) && valueAsNumber >= 1) setStep(valueAsNumber);
+              }} onBlur={() => setStepInput(null)} />
+            <span aria-hidden="true">{unit.symbol}</span>
+          </div>
+          <TimeAdjustButton label="paso" amount={`1 ${unit.name}`} direction={1}
+            onAdjust={adjustStep} disabled={disabled || step >= Number.MAX_SAFE_INTEGER} />
+          <div className="range-step-unit">
+            <ChevronDown size={14} aria-hidden="true" />
+            <select aria-label="Unidad del paso" value={stepUnit} disabled={disabled} onChange={event => setStepUnit(event.target.value)}>
+              {Object.entries(stepUnits).map(([value, option]) => <option key={value} value={value}>{option.label}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
     </div>
     <div className="dual-range" style={{ '--start': `${start / duration * 100}%`, '--end': `${end / duration * 100}%` }}>
-      <div className="range-track" aria-hidden="true">
-        {playbackPosition !== null && <span className="range-playhead" style={{ '--playback-position': playbackPosition }} />}
+      <div className="range-track" ref={rangeTrack}>
+        {currentTime !== null && <span className="range-playhead" style={{ left: `${currentTime / duration * 100}%` }}
+          role="slider" tabIndex={0} aria-label="Posición actual del vídeo" aria-valuemin={0} aria-valuemax={duration}
+          aria-valuenow={currentTime} aria-valuetext={formatDuration(currentTime)}
+          onPointerDown={startPlaybackDrag} onPointerMove={movePlaybackDrag} onPointerUp={movePlaybackDrag}
+          onLostPointerCapture={() => setPlaybackDrag(null)} onKeyDown={handlePlaybackKey} />}
       </div>
       <input type="range" aria-label="Inicio del tramo" min="0" max={duration} step="any" value={start} disabled={disabled}
         onChange={event => updateTime('start', Math.max(0, Math.min(Math.round(Number(event.target.value)), maxStart)))} />
@@ -111,44 +180,31 @@ function RangePanel({ chat, draft, error, onRange, onRetry, disabled, playbackTi
     <div className="range-fields">
       <TimeField className="range-start" label="Inicio" value={start} min={0} max={maxStart} step={stepSeconds} stepLabel={stepLabel}
         disabled={disabled} onChange={value => updateTime('start', value)} />
-      <div className="range-value current-time" title="Posición actual del vídeo"><span>Actual</span><strong className="badge">
-        {playbackTime === null ? '—' : formatDuration(playbackTime)}
-      </strong></div>
+      <div className="time-field current-time" title="Posición actual del vídeo">
+        <span>Actual</span>
+        <div className="time-spinner">
+          <TimeAdjustButton label="la posición del vídeo" amount={stepLabel} direction={-1}
+            onAdjust={adjustPlayback} disabled={playbackTime === null || playbackTime <= 0} />
+          <strong className="current-time-value">{currentTime === null ? '—' : formatDuration(currentTime)}</strong>
+          <TimeAdjustButton label="la posición del vídeo" amount={stepLabel} direction={1}
+            onAdjust={adjustPlayback} disabled={playbackTime === null || playbackTime >= duration} />
+        </div>
+      </div>
       <TimeField className="range-end" label="Fin" value={end} min={minEnd} max={duration} step={stepSeconds} stepLabel={stepLabel}
         disabled={disabled} onChange={value => updateTime('end', value)} />
     </div>
-    <div className="range-options">
-      <div className="time-field range-step">
-        <label htmlFor={stepId}>Paso</label>
-        <div className="time-spinner range-step-control">
-          <TimeAdjustButton label="paso" amount={`1 ${unit.name}`} direction={-1}
-            onAdjust={adjustStep} disabled={disabled || step <= 1} />
-          <input id={stepId} type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" value={stepInput ?? step}
-            disabled={disabled} aria-label={`Paso en ${unit.name}s`} onChange={event => {
-              const { value, valueAsNumber } = event.currentTarget;
-              setStepInput(value);
-              if (Number.isSafeInteger(valueAsNumber) && valueAsNumber >= 1) setStep(valueAsNumber);
-            }} onBlur={() => setStepInput(null)} />
-          <TimeAdjustButton label="paso" amount={`1 ${unit.name}`} direction={1}
-            onAdjust={adjustStep} disabled={disabled || step >= Number.MAX_SAFE_INTEGER} />
-          <div className="range-step-unit">
-            <span aria-hidden="true">{unit.symbol}</span><ChevronDown size={10} aria-hidden="true" />
-            <select aria-label="Unidad del paso" value={stepUnit} disabled={disabled} onChange={event => setStepUnit(event.target.value)}>
-              {Object.entries(stepUnits).map(([value, option]) => <option key={value} value={value}>{option.label}</option>)}
-            </select>
-          </div>
-        </div>
+    <div className="range-summary">
+      <div className="range-value" title="Número de palabras en los subtítulos completos del tramo">
+        <FileText size={15} aria-hidden="true" />
+        <span><WordCount {...wordCount} /> {wordCount.count === 1 ? 'palabra' : 'palabras'}</span>
       </div>
-      <div className="range-metrics">
-        <div className="range-value range-words" title="Número de palabras en los subtítulos completos del tramo">
-          <FileText size={18} aria-hidden="true" />
-          <div className="range-stat"><span>Palabras</span><WordCount {...wordCount} /></div>
-        </div>
-        <div className="range-value range-duration">
-          <Clock size={18} aria-hidden="true" />
-          <div className="range-stat"><span>Duración</span><strong>{formatDuration(end - start)}</strong></div>
-        </div>
+      <div className="range-value" title="Duración del tramo">
+        <Clock size={15} aria-hidden="true" />
+        <span className="sr-only">Duración del tramo</span><strong>{formatDuration(end - start)}</strong>
       </div>
+      <button className="text-button" type="button" disabled={disabled} onClick={() => onRange(0, duration)}>
+        <RotateCcw size={15} aria-hidden="true" />Todo el vídeo
+      </button>
     </div>
     {error && <div className="range-error">
       <p className="field-error" role="alert">{error}</p>
@@ -246,6 +302,7 @@ function SubtitlePicker({ chat, api, disabled, saving, error, onChange, onVideoM
 export default function VideoPanel({ chat, url, setUrl, onLoad, urlError, loading, busy, rangeDraft, rangeError,
   onRange, onRangeRetry, rangeDisabled, subtitlesDisabled, subtitlesSaving, subtitleError, onSubtitles, onVideoMetadata,
   onTranscript, seek, api, wordCount }) {
+  const player = useRef(null);
   const [playback, setPlayback] = useState(null);
   const trackTime = useCallback((request, seconds) => {
     setPlayback(previous => previous?.request === request && previous.seconds === seconds ? previous : { request, seconds });
@@ -288,10 +345,11 @@ export default function VideoPanel({ chat, url, setUrl, onLoad, urlError, loadin
           </div>
         </div>
         <div className="video-player">
-          <YouTubePlayer videoId={chat.videoId} title={chat.title} seek={seek} onTime={trackTime} />
+          <YouTubePlayer ref={player} videoId={chat.videoId} title={chat.title} seek={seek} onTime={trackTime} />
         </div>
         <RangePanel chat={chat} draft={rangeDraft} error={rangeError} onRange={onRange} onRetry={onRangeRetry}
-          disabled={rangeDisabled} playbackTime={playbackTime} wordCount={wordCount} />
+          disabled={rangeDisabled} playbackTime={playbackTime} onPlaybackSeek={seconds => player.current.seekTo(seconds)}
+          wordCount={wordCount} />
         <SubtitlePicker chat={chat} api={api} disabled={subtitlesDisabled} saving={subtitlesSaving}
           error={subtitleError} onChange={onSubtitles} onVideoMetadata={onVideoMetadata} />
         <div className="video-footer video-links">

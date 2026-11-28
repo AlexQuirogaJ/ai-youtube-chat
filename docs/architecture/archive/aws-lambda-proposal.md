@@ -1,12 +1,6 @@
-# Despliegue AWS y datos
+# Propuesta de despliegue en AWS con Lambda
 
-> Referencia histórica. La documentación vigente está en [guía de EC2 con Docker Compose y Cloudflare](../guides/aws-deployment.md).
-
-**Propuesta archivada.** El despliegue actual usa EC2, Caddy y Cloudflare. [Guía de despliegue vigente](../guides/aws-deployment.md)
-
-Diagrama editable: [yt-chat-architecture.tldraw](diagrams/yt-chat-architecture.tldraw), página **«Despliegue AWS»**. Abrir con tldraw office.
-
-Los bloques y las conexiones son formas nativas editables. Consulta la [guía del lienzo](canvas-guide.md) para navegar y mantener estas vistas.
+> Referencia histórica. La documentación vigente está en [guía de EC2 con Docker Compose y Cloudflare](../../guides/aws-deployment.md).
 
 ## Componentes
 
@@ -16,7 +10,7 @@ Los bloques y las conexiones son formas nativas editables. Consulta la [guía de
 | API Gateway HTTP API | Recibe las rutas `/api/*` desde CloudFront e invoca Lambda. Permite configurar límites de peticiones por ruta. Propuesto |
 | FastAPI / Lambda | Autorización, chats, fuente con yt-dlp, rango, guardrails y orquestación del modelo; acordado. Adaptador ASGI/Lambda y empaquetado pendientes |
 | Base de datos SQL | Persistencia relacional y transacciones para cuotas; acordado. PostgreSQL propuesto; proveedor, esquema físico y retención pendientes |
-| Google, YouTube y OpenRouter | Identidad y reproductor externos, subtítulos por yt-dlp desde el backend e inferencia vía OpenRouter. [Proveedor y presupuesto](../planning/features/llm-provider.md) |
+| Google, YouTube y OpenRouter | Identidad y reproductor externos, subtítulos por yt-dlp desde el backend e inferencia vía OpenRouter. [Proveedor y presupuesto](../../planning/features/llm-provider.md) |
 
 Los buckets de frontend no almacenan los chats públicamente. Si se guardan subtítulos en S3, usar almacenamiento privado independiente con política de acceso definida. La memoria de Lambda no conserva el historial ni los contadores entre invocaciones.
 
@@ -24,15 +18,15 @@ Los buckets de frontend no almacenan los chats públicamente. Si se guardan subt
 
 **Acordado:** usar una base de datos SQL en esta app de prueba, priorizando la evolución del esquema durante el desarrollo. Se propone PostgreSQL; motor definitivo y alojamiento siguen pendientes. No se ha contratado ni desplegado ninguna base de datos.
 
-El [modelo relacional y las migraciones](relational-data.md) son responsables de la estructura de datos, relaciones y evolución del esquema. Las reglas de admisión de consumo pertenecen a [guardrails](../planning/features/usage-guardrails.md).
+El [modelo relacional y las migraciones](../relational-data.md) son responsables de la estructura de datos, relaciones y evolución del esquema. Las reglas de admisión de consumo pertenecen a [guardrails](../../planning/features/usage-guardrails.md).
 
-La evaluación de DynamoDB se conserva como [material histórico](../planning/archive/storage-options.md); ya no es la propuesta vigente. S3 privado para subtítulos completos sigue siendo una opción separada del almacenamiento SQL.
+La evaluación de DynamoDB se conserva como [material histórico](../../planning/archive/storage-options.md); ya no es la propuesta vigente. S3 privado para subtítulos completos sigue siendo una opción separada del almacenamiento SQL.
 
 ## Solicitudes y fronteras
 
 El navegador carga React, inicia el flujo de Google y usa el iframe de YouTube para reproducir. La API valida la identidad y el propietario antes de acceder a chats o generar. Desde Lambda se obtiene la fuente, se aplica el rango y se reserva cuota antes de enviar al modelo la entrada permitida. Solo el backend tiene credenciales del proveedor.
 
-La propuesta verifica Google directamente en FastAPI y mantiene la sesión en PostgreSQL. El [flujo de autenticación](google-authentication.md) explica cómo llega la cookie a Lambda. El almacenamiento y la reserva siguen [guardrails](../planning/features/usage-guardrails.md); la reserva se realiza en una transacción SQL corta antes de llamar al modelo, sin mantener la transacción abierta durante la generación.
+La propuesta verifica Google directamente en FastAPI y mantiene la sesión en PostgreSQL. El [flujo de autenticación](../google-authentication.md) explica cómo llega la cookie a Lambda. El almacenamiento y la reserva siguen [guardrails](../../planning/features/usage-guardrails.md); la reserva se realiza en una transacción SQL corta antes de llamar al modelo, sin mantener la transacción abierta durante la generación.
 
 ## Enrutamiento HTTP en AWS
 
@@ -69,4 +63,4 @@ Para aplicar límites distintos a historial y generación, define esas rutas exp
 - **Conexiones SQL desde Lambda:** elegir acceso y gestión de conexiones compatibles con el proveedor; limitar conexiones totales según la concurrencia de Lambda. Si se elige una base privada en AWS, resolver red y salida a YouTube, Google y el modelo, evaluando su coste. No se incorpora un proxy ni un NAT de forma automática.
 - **Datos y operación:** resolver retención, restauración de fuentes y borrado; definir secretos, IAM con acceso necesario, métricas de bloqueos/consumo y logs sin tokens ni transcripciones completas por defecto. Concretar infraestructura como código y región antes de escribir guías operativas.
 
-La política de producto permanece en [APP_SPEC](../planning/APP_SPEC.md). No se fijan precios ni se afirma que un límite de peticiones sea un tope monetario exacto de AWS.
+La política de producto permanece en [APP_SPEC](../../planning/APP_SPEC.md). No se fijan precios ni se afirma que un límite de peticiones sea un tope monetario exacto de AWS.

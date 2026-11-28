@@ -4,7 +4,7 @@ La SPA React se ejecuta en el navegador. El navegador pide los archivos y llama 
 
 ## Cómo se publica React
 
-Docker Compose usa el mismo Dockerfile para construir Caddy en local y en EC2. La primera etapa, basada en Node, instala las dependencias y ejecuta `npm run build`. Vite empaqueta React y genera `dist/` dentro de `/web`. La segunda etapa copia su contenido a `/srv/site/`, el directorio que Caddy sirve al navegador. [Script de build](../../apps/web/package.json#L9) · [Dockerfile de Caddy](../../apps/web/Dockerfile.ec2#L1)
+Docker Compose usa el mismo Dockerfile para construir Caddy en local y en EC2. La primera etapa, basada en Node, instala las dependencias y ejecuta `npm run build`. Vite empaqueta React y genera `dist/` dentro de `/web`. La segunda etapa copia su contenido a `/srv/site/`, el directorio que Caddy sirve al navegador. [Script de build](../../../apps/web/package.json#L9) · [Dockerfile de Caddy](../../../apps/web/Dockerfile.ec2#L1)
 
 ```mermaid
 flowchart LR
@@ -19,7 +19,7 @@ flowchart LR
     linkStyle default stroke-width:2.5px
 ```
 
-Con `npm run dev`, Vite sirve los módulos de React al navegador y actúa como proxy de `/api`. El build y la copia a Caddy corresponden al arranque con Docker Compose. [Configuración de Vite](../../apps/web/vite.config.js#L4)
+Con `npm run dev`, Vite sirve los módulos de React al navegador y actúa como proxy de `/api`. El build y la copia a Caddy corresponden al arranque con Docker Compose. [Configuración de Vite](../../../apps/web/vite.config.js#L4)
 
 ## Cómo enruta Caddy cada petición
 
@@ -43,15 +43,15 @@ flowchart LR
     linkStyle default stroke-width:2.5px
 ```
 
-- **Página.** Caddy busca el archivo solicitado y usa `index.html` si la ruta no coincide con un archivo. El navegador carga el JavaScript que inicia React. Caddy marca la respuesta con `Cache-Control: no-cache`. [Ruta de la SPA](../../apps/web/routes.caddy#L18)
-- **Assets.** Caddy sirve los archivos bajo `/assets/` directamente desde `/srv/site/`, con caché de un año y la directiva `immutable`. [Ruta de assets](../../apps/web/routes.caddy#L13)
-- **API.** Caddy conserva la ruta y reenvía la petición, incluida la cookie de sesión, a FastAPI por la red de Compose. La respuesta vuelve al navegador por Caddy con `Cache-Control: no-store`. [Ruta de la API](../../apps/web/routes.caddy#L7)
+- **Página.** Caddy busca el archivo solicitado y usa `index.html` si la ruta no coincide con un archivo. El navegador carga el JavaScript que inicia React. Caddy marca la respuesta con `Cache-Control: no-cache`. [Ruta de la SPA](../../../apps/web/routes.caddy#L18)
+- **Assets.** Caddy sirve los archivos bajo `/assets/` directamente desde `/srv/site/`, con caché de un año y la directiva `immutable`. [Ruta de assets](../../../apps/web/routes.caddy#L13)
+- **API.** Caddy conserva la ruta y reenvía la petición, incluida la cookie de sesión, a FastAPI por la red de Compose. La respuesta vuelve al navegador por Caddy con `Cache-Control: no-store`. [Ruta de la API](../../../apps/web/routes.caddy#L7)
 
 ## Conexiones externas del navegador
 
 ### Inicio de sesión con Google
 
-Cuando el usuario abre YT Chat sin una sesión válida, el navegador prepara el botón de Google automáticamente. El primer clic del usuario en este flujo abre el popup de Google. [Componente GoogleLogin](../../apps/web/src/components/GoogleLogin.jsx#L47) · [Flujo completo de sesión](04-code-flows.md#sesión)
+Cuando el usuario abre YT Chat sin una sesión válida, el navegador prepara el botón de Google automáticamente. El primer clic del usuario en este flujo abre el popup de Google. [Componente GoogleLogin](../../../apps/web/src/components/GoogleLogin.jsx#L47) · [Flujo completo de sesión](04-code-flows.md#sesión)
 
 ```mermaid
 sequenceDiagram
@@ -85,7 +85,7 @@ sequenceDiagram
 | **Cuenta** | Perfil de YT Chat que la API devuelve a React con el ID interno y el nombre visible. FastAPI vincula ese perfil a la cuenta de Google mediante `sub`. |
 | **Cookie de sesión** (`ytchat_session`) | Identificador que emite YT Chat tras verificar el inicio de sesión. El navegador lo envía automáticamente en las siguientes peticiones a la API, que lo usa para recuperar la sesión y su cuenta. |
 
-El `challenge` prepara el intento. La cookie indica a FastAPI qué intento recuperar, y el nonce dentro del token firmado permite comprobar que Google respondió a ese mismo intento. El ID token acredita la identidad ante FastAPI y la cookie de sesión mantiene el acceso a YT Chat. [Rutas de autenticación](../../apps/api/app/routes/auth.py#L77) · [Detalle de autenticación](google-authentication.md)
+El `challenge` prepara el intento. La cookie indica a FastAPI qué intento recuperar, y el nonce dentro del token firmado permite comprobar que Google respondió a ese mismo intento. El ID token acredita la identidad ante FastAPI y la cookie de sesión mantiene el acceso a YT Chat. [Rutas de autenticación](../../../apps/api/app/routes/auth.py#L77) · [Detalle de autenticación](../google-authentication.md)
 
 #### Formato y contenido del ID token
 
@@ -111,7 +111,7 @@ El callback del SDK recibe un **objeto JavaScript** con la propiedad `credential
 
 - **Signature (firma).** Protege la integridad del encabezado y la carga útil y permite verificar el origen del token. Google firma `base64url(header) + "." + base64url(payload)` con su clave privada y codifica el resultado en Base64URL. FastAPI verifica la firma con la clave pública correspondiente. [Especificación JWS](https://www.rfc-editor.org/rfc/rfc7515.html#section-3.1) · [Verificación del ID token de Google](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
 
-  **Cómo se verifica.** La librería `google-auth` descarga por HTTPS los certificados públicos de Google. Usa el `kid` del encabezado para elegir el certificado y extraer su clave pública. Con `RS256`, calcula el hash SHA-256 de los dos primeros segmentos tal como llegaron, incluido el punto que los separa, y usa la clave pública RSA para comprobar que la firma del tercer segmento corresponde a ese hash. Si cambia el contenido, la firma deja de ser válida. [Endpoint de certificados de Google](https://www.googleapis.com/oauth2/v1/certs) · [Detalle en el flujo de autenticación](google-authentication.md#de-dónde-sale-la-clave-pública)
+  **Cómo se verifica.** La librería `google-auth` descarga por HTTPS los certificados públicos de Google. Usa el `kid` del encabezado para elegir el certificado y extraer su clave pública. Con `RS256`, calcula el hash SHA-256 de los dos primeros segmentos tal como llegaron, incluido el punto que los separa, y usa la clave pública RSA para comprobar que la firma del tercer segmento corresponde a ese hash. Si cambia el contenido, la firma deja de ser válida. [Endpoint de certificados de Google](https://www.googleapis.com/oauth2/v1/certs) · [Detalle en el flujo de autenticación](../google-authentication.md#de-dónde-sale-la-clave-pública)
 
   **SHA-256 es determinista.** Parte de constantes fijas y produce el mismo hash en cualquier ordenador cuando recibe exactamente los mismos bytes. El `nonce` forma parte de los datos del JWT que se hashean. [Estándar SHA-256, §5.3.3](https://csrc.nist.gov/files/pubs/fips/180-4/final/docs/fips180-4.pdf)
 
@@ -142,7 +142,7 @@ flowchart LR
     linkStyle default stroke-width:2.5px
 ```
 
-El iframe reproduce el vídeo y la IFrame API permite a React leer la posición de reproducción. Al pulsar una cita, React vuelve a cargar el iframe indicando el segundo de inicio. [Reproductor](../../apps/web/src/components/YouTubePlayer.jsx#L24)
+El iframe reproduce el vídeo y la IFrame API permite a React leer la posición de reproducción. Al pulsar una cita, React vuelve a cargar el iframe indicando el segundo de inicio. [Reproductor](../../../apps/web/src/components/YouTubePlayer.jsx#L24)
 
 ## Conexiones externas de FastAPI
 
@@ -163,18 +163,18 @@ flowchart LR
     linkStyle default stroke-width:2.5px
 ```
 
-- **Google.** FastAPI consulta los certificados públicos y verifica el ID token recibido del navegador antes de crear la sesión de YT Chat. [Verificación de Google](../../apps/api/app/routes/auth.py#L67)
-- **YouTube.** FastAPI usa `yt-dlp` para obtener metadatos y descubrir las pistas. Luego descarga la pista elegida, con `yt-dlp` si hay archivo de cookies o por HTTPS directo con HTTPX si se usa acceso anónimo. Normaliza los subtítulos y guarda la fuente en PostgreSQL. [Extracción de subtítulos](../../apps/api/app/transcripts.py#L299)
-- **OpenRouter.** FastAPI envía el contexto del vídeo a `/api/v1/chat/completions` y recibe texto y citas. Si se activa la búsqueda web, envía una petición adicional al mismo endpoint con la herramienta de búsqueda. Cuando hay evidencia de vídeo y la búsqueda está activada, las dos peticiones se ejecutan en paralelo. [Generación](../../apps/api/app/generation.py#L248)
+- **Google.** FastAPI consulta los certificados públicos y verifica el ID token recibido del navegador antes de crear la sesión de YT Chat. [Verificación de Google](../../../apps/api/app/routes/auth.py#L67)
+- **YouTube.** FastAPI usa `yt-dlp` para obtener metadatos y descubrir las pistas. Luego descarga la pista elegida, con `yt-dlp` si hay archivo de cookies o por HTTPS directo con HTTPX si se usa acceso anónimo. Normaliza los subtítulos y guarda la fuente en PostgreSQL. [Extracción de subtítulos](../../../apps/api/app/transcripts.py#L299)
+- **OpenRouter.** FastAPI envía el contexto del vídeo a `/api/v1/chat/completions` y recibe texto y citas. Si se activa la búsqueda web, envía una petición adicional al mismo endpoint con la herramienta de búsqueda. Cuando hay evidencia de vídeo y la búsqueda está activada, las dos peticiones se ejecutan en paralelo. [Generación](../../../apps/api/app/generation.py#L248)
 
 ## Entornos
 
 | Entorno | Entrada y recorrido de `/api` | PostgreSQL |
 | --- | --- | --- |
-| Desarrollo con Vite | Navegador → Vite en `:5173` → FastAPI en `127.0.0.1:8001`. [Configuración](../../apps/web/vite.config.js) | Conexión configurada mediante `DATABASE_URL`. [Compose de base de datos](../../apps/api/compose.db.yaml) |
-| Compose local | Navegador → `localhost:5173` → Caddy en `:80` → `api:8000` en la red de Compose. [Compose local](../../compose.local.yaml) · [Rutas de Caddy](../../apps/web/routes.caddy) | Servicio `db:5432` del mismo Compose, con volumen persistente. |
-| Despliegue descrito para AWS | Navegador → Cloudflare por HTTPS → Caddy en EC2 por HTTPS → `api:8000` por HTTP interno. [Compose EC2](../../compose.yaml) · [Guía de despliegue](../guides/aws-deployment.md) | RDS privado. FastAPI usa `DATABASE_URL` de `/etc/yt-chat/api.env`. |
+| Desarrollo con Vite | Navegador → Vite en `:5173` → FastAPI en `127.0.0.1:8001`. [Configuración](../../../apps/web/vite.config.js) | Conexión configurada mediante `DATABASE_URL`. [Compose de base de datos](../../../apps/api/compose.db.yaml) |
+| Compose local | Navegador → `localhost:5173` → Caddy en `:80` → `api:8000` en la red de Compose. [Compose local](../../../compose.local.yaml) · [Rutas de Caddy](../../../apps/web/routes.caddy) | Servicio `db:5432` del mismo Compose, con volumen persistente. |
+| Despliegue descrito para AWS | Navegador → Cloudflare por HTTPS → Caddy en EC2 por HTTPS → `api:8000` por HTTP interno. [Compose EC2](../../../compose.yaml) · [Guía de despliegue](../../guides/aws-deployment.md) | RDS privado. FastAPI usa `DATABASE_URL` de `/etc/yt-chat/api.env`. |
 
-En EC2, Docker Compose carga `/etc/yt-chat/api.env` como variables de entorno del contenedor FastAPI. Ahí se definen la conexión a RDS, la clave de OpenRouter y la configuración de Google. Compose lee el hostname de Caddy desde `/etc/yt-chat/deploy.env`. Si se usan cookies para extraer subtítulos, se montan desde `secrets/youtube.cookies.txt`. [Configuración en EC2](../guides/aws-deployment.md)
+En EC2, Docker Compose carga `/etc/yt-chat/api.env` como variables de entorno del contenedor FastAPI. Ahí se definen la conexión a RDS, la clave de OpenRouter y la configuración de Google. Compose lee el hostname de Caddy desde `/etc/yt-chat/deploy.env`. Si se usan cookies para extraer subtítulos, se montan desde `secrets/youtube.cookies.txt`. [Configuración en EC2](../../guides/aws-deployment.md)
 
-[Índice de arquitectura](overview.md) · [Nivel 1 · Contexto](01-system-context.md) · [Nivel 3 · Componentes](03-components.md)
+[Índice de arquitectura](../overview.md) · [Nivel 1 · Contexto](01-system-context.md) · [Nivel 3 · Componentes](03-components.md)

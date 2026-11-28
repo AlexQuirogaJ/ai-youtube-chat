@@ -1,4 +1,4 @@
-# Probar YT Chat desde el móvil con ngrok
+# Acceder a YT Chat desde otro dispositivo con ngrok
 
 ngrok da a Vite una URL HTTPS que puedes registrar en Google Cloud. Vite y FastAPI siguen escuchando en el propio ordenador, y Vite reenvía `/api` a FastAPI. El túnel tiene una URL pública. Para limitar la prueba a tu Wi‑Fi, arráncalo con la política de IP del paso 3.
 
@@ -43,13 +43,13 @@ Sin la política de IP, el túnel es accesible desde Internet mientras está act
 
 ### Arranque con acceso restringido por IP
 
-Para limitar el acceso a tu red, obtén su IPv4 pública desde el ordenador conectado al mismo Wi‑Fi que el móvil. [Consulta de IP pública con ipify](https://www.ipify.org/)
+Para limitar el acceso a tu red, obtén su IPv4 pública desde un equipo conectado a esa red. [Consulta de IP pública con ipify](https://www.ipify.org/)
 
 ```sh
 curl -4 https://api.ipify.org
 ```
 
-Crea `ngrok-policy.yml` en el directorio desde el que ejecutarás ngrok. Sustituye `203.0.113.42` por la IP pública que obtuviste y conserva `/32` para permitir esa única IPv4. Si el móvil llega a ngrok por IPv6, añade también el prefijo IPv6 público de tu red a la lista. La política comprueba la IP de salida que ve ngrok. [Restricciones por IP en ngrok](https://ngrok.com/docs/gateway/traffic-policy/examples/add-authentication#ip-restrictions) · [IPv6 en ngrok](https://ngrok.com/docs/gateway/domains/ip-addresses#ipv6)
+Crea `ngrok-policy.yml` en el directorio desde el que ejecutarás ngrok. Sustituye `203.0.113.42` por la IP pública que obtuviste y conserva `/32` para permitir esa única IPv4. Si el dispositivo llega a ngrok por IPv6, añade también el prefijo IPv6 público de tu red a la lista. La política comprueba la IP de salida que ve ngrok. [Restricciones por IP en ngrok](https://ngrok.com/docs/gateway/traffic-policy/examples/add-authentication#ip-restrictions) · [IPv6 en ngrok](https://ngrok.com/docs/gateway/domains/ip-addresses#ipv6)
 
 ```yaml
 on_http_request:
@@ -68,10 +68,10 @@ ngrok http http://127.0.0.1:5173 --traffic-policy-file ngrok-policy.yml
 
 Con cualquiera de los dos comandos, deja ngrok en marcha y comprueba que la URL HTTPS de **Forwarding** coincide con la registrada en Google Cloud y en `WEB_ORIGIN`.
 
-## 4. Probar desde el móvil y cerrar el túnel
+## 4. Probar desde otro dispositivo y cerrar el túnel
 
-1. Con el móvil conectado al Wi‑Fi, abre `https://mi-app.ngrok-free.dev/api/ready` para comprobar que el túnel llega a FastAPI y PostgreSQL. Luego abre la URL principal y pulsa **Continuar con Google**.
-2. Si aplicaste la política de IP, desactiva el Wi‑Fi en el móvil y vuelve a abrir la URL mediante datos móviles. ngrok debe rechazar la petición. Si también falla con Wi‑Fi, comprueba si ha cambiado la IP pública de salida o si el móvil está usando IPv6.
+1. Desde el navegador del dispositivo que quieras usar, abre `https://mi-app.ngrok-free.dev/api/ready` para comprobar que el túnel llega a FastAPI y PostgreSQL. Si aplicaste la política de IP, haz esta prueba desde la red permitida. Luego abre la URL principal y pulsa **Continuar con Google**.
+2. Si aplicaste la política de IP, vuelve a abrir la URL desde otra red con una IP pública distinta. ngrok debe rechazar la petición. Si el acceso también falla desde la red permitida, comprueba si ha cambiado su IP pública de salida o si el dispositivo está usando IPv6.
 3. Cuando termines, detén ngrok con `Ctrl+C`. Para volver a usar Google Sign-In en `http://localhost:5173`, restaura `WEB_ORIGIN=http://localhost:5173`, reinicia FastAPI y arranca Vite con `npm run dev`.
 
 Si aparece `Blocked request` de Vite, comprueba el host en `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` y reinicia Vite. Si Google muestra `origin_mismatch` o la API devuelve `invalid_origin`, compara la URL HTTPS del navegador con el origen registrado en Google Cloud y con `WEB_ORIGIN`.

@@ -25,6 +25,6 @@ Los subtítulos automáticos pueden contener errores y segmentos repetidos o sol
 
 La documentación de [yt-dlp](https://github.com/yt-dlp/yt-dlp#subtitle-options) describe opciones para subtítulos manuales y automáticos; `--skip-download` evita descargar el vídeo. Esto no demuestra que cualquier vídeo sea accesible ni que funcione desde la red de AWS.
 
-Antes de cerrar la integración, probar desde Lambda subtítulos manuales y automáticos, ausencia de pista, restricciones de acceso, rate limiting y timeout. Limitar duración de extracción, tamaño de archivos y concurrencia; si excede el tiempo disponible de la API, evaluar preparación asíncrona según la [arquitectura AWS](../../architecture/aws-deployment.md).
+Antes de cerrar la integración, probar desde Lambda subtítulos manuales y automáticos, ausencia de pista, restricciones de acceso, rate limiting y timeout. Limitar duración de extracción, tamaño de archivos y concurrencia; si excede el tiempo disponible de la API, evaluar preparación asíncrona según la [arquitectura AWS](../../architecture/archive/aws-lambda-proposal.md).
 
 La aceptación exige segmentos del vídeo correcto, error recuperable sin fuente disponible y ausencia de descarga de audio/vídeo. Ver el [roadmap](../ROADMAP.md).

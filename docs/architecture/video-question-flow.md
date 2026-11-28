@@ -1,12 +1,8 @@
 # Recorrido de vídeo y pregunta
 
-> Referencia histórica. La documentación vigente está en [flujo de código de una pregunta](04-code-flows.md#enviar-una-pregunta).
+> Referencia histórica. La documentación vigente está en [flujo de código de una pregunta](c4/04-code-flows.md#enviar-una-pregunta).
 
 **Estado:** flujo definido para implementar; sin llamadas o despliegue validados.
-
-Diagrama editable: [yt-chat-architecture.tldraw](diagrams/yt-chat-architecture.tldraw), página **«Flujo de vídeo y pregunta»**. Abrir con tldraw office.
-
-Los bloques y las conexiones son formas nativas editables. Consulta la [guía del lienzo](canvas-guide.md) para navegar y mantener estas vistas.
 
 ## Flujo
 
@@ -26,4 +22,4 @@ Los bloques y las conexiones son formas nativas editables. Consulta la [guía de
 | Propiedad e historial | [Cuenta](../planning/features/account-history.md) |
 | Tokens, reserva diaria e idempotencia | [Guardrails](../planning/features/usage-guardrails.md) |
 
-Las flechas muestran recorrido lógico de datos, no unidades independientes de despliegue. En la [vista AWS](aws-deployment.md) se sitúan los componentes acordados y propuestos. SQL está acordado; motor, alojamiento, esquema físico, modelo, cifras de límites y sesión siguen abiertos. Ver [persistencia SQL](relational-data.md).
+Las flechas muestran recorrido lógico de datos, no unidades independientes de despliegue. En la [vista AWS](archive/aws-lambda-proposal.md) se sitúan los componentes acordados y propuestos. SQL está acordado; motor, alojamiento, esquema físico, modelo, cifras de límites y sesión siguen abiertos. Ver [persistencia SQL](relational-data.md).

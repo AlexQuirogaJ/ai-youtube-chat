@@ -5,11 +5,16 @@ import ChatDivider from './ChatDivider.jsx';
 import Sidebar from './Sidebar.jsx';
 import VideoPanel from './VideoPanel.jsx';
 import ChatPanel from './ChatPanel.jsx';
+import ChatExportDialog from './ChatExportDialog.jsx';
 import Modal from './Modal.jsx';
 import PromptsDialog from './PromptsDialog.jsx';
 import TranscriptDialog from './TranscriptDialog.jsx';
 import { chatFromApi, errorMessage, list, request, sendTurn } from '../lib/api.js';
 import { subtitleLanguageCode, subtitleWordCounts, wordsInRange } from '../lib/video.js';
+
+const CHAT_DIVIDER_WIDTH = 12;
+const DEFAULT_CHAT_SHARE = 49;
+const MIN_CHAT_WIDTH = 280;
 
 function compareChatActivity(a, b) {
   return Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.id.localeCompare(a.id);
@@ -22,7 +27,8 @@ export default function Workspace({ account, onSessionEnd }) {
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1100);
   const [chatVisible, setChatVisible] = useState(true);
   const [mobileView, setMobileView] = useState('video');
-  const [chatShare, setChatShare] = useState(49);
+  const [chatShare, setChatShare] = useState(DEFAULT_CHAT_SHARE);
+  const [panelsWidth, setPanelsWidth] = useState(0);
   const [url, setUrl] = useState('');
   const [urlError, setUrlError] = useState('');
   const [seek, setSeek] = useState(null);
@@ -46,7 +52,15 @@ export default function Workspace({ account, onSessionEnd }) {
   const mobileHistoryToggleRef = useRef(null);
   const chatToggleRef = useRef(null);
 
-  const minChatShare = sidebarOpen ? 40 : 30;
+  const observePanels = useCallback(node => {
+    setPanelsWidth(node.clientWidth);
+    const observer = new ResizeObserver(() => setPanelsWidth(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const availablePanelsWidth = Math.max(1, panelsWidth - CHAT_DIVIDER_WIDTH);
+  const minChatShare = Math.min(DEFAULT_CHAT_SHARE, Math.max(20,
+    Math.ceil(MIN_CHAT_WIDTH / availablePanelsWidth * 1000) / 10));
   const visibleChatShare = Math.max(minChatShare, chatShare);
   const chat = chats.find(item => item.id === activeId);
   const chatId = chat?.id;
@@ -435,7 +449,8 @@ export default function Workspace({ account, onSessionEnd }) {
         onSelect={id => selectChat(chats.find(item => item.id === id))}
         onNew={() => { selectChat(); requestAnimationFrame(() => document.getElementById('video-url')?.focus()); }}
         onAction={(type, item) => { setNotice(''); setModal({ type, chat: item }); }} />
-      <main className="main-panels" data-mobile-view={mobileView} style={{ '--chat-share': visibleChatShare / 100 }}>
+      <main ref={observePanels} className="main-panels" data-mobile-view={mobileView}
+        style={{ '--chat-share': visibleChatShare / 100, '--chat-divider-width': `${CHAT_DIVIDER_WIDTH}px` }}>
         {!chatVisible && <div className="chat-toggle-overlay">{chatToggle}</div>}
         <VideoPanel key={`video-${activeId ?? 'new'}`} chat={chat} url={url} setUrl={value => { setUrl(value); setUrlError(''); }}
           onLoad={loadVideo} urlError={urlError} loading={busy === 'video'} busy={Boolean(busy)}
@@ -451,7 +466,8 @@ export default function Workspace({ account, onSessionEnd }) {
           loading={Boolean(chat && !detail)} busy={Boolean(busy)} sending={busy === 'turn'}
           pending={pending} rangeStatus={rangeDraft && (rangeError ? 'Reintenta guardar el tramo para enviar.' : 'Guardando el tramo…')}
           onRetry={() => { setConversation(null); setTurnsAttempt(value => value + 1); }}
-          onClear={() => setModal({ type: 'clear', chat })}
+          onClear={() => { setNotice(''); setModal({ type: 'clear', chat }); }}
+          onExport={() => setModal({ type: 'chat-export', chat, turns })}
           onDeleteTurn={turnId => { setNotice(''); setModal({ type: 'delete-turn', chatId: chat.id, turnId }); }}
           chatToggle={chatVisible && chatToggle}
           mobileNavigation={mobileNavigation} onSeek={seekTo} prompts={prompts} onOpenPrompts={openPrompts} onSend={send} />
@@ -481,5 +497,6 @@ export default function Workspace({ account, onSessionEnd }) {
     {modal?.type === 'transcript' && <TranscriptDialog chat={modal.chat} api={api} onClose={closeModal}
       refreshing={busy === 'subtitle-refresh'} refreshDisabled={Boolean(busy) || (modal.chat.id === activeId && pending)}
       onRefresh={report => refreshSubtitles(modal.chat.id, report)} />}
+    {modal?.type === 'chat-export' && <ChatExportDialog chat={modal.chat} turns={modal.turns} onClose={closeModal} />}
   </div>;
 }

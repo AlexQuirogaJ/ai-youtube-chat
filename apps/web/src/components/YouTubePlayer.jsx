@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useImperativeHandle, useRef } from 'react';
 
 let apiRequest;
 
@@ -21,8 +21,17 @@ function loadPlayerApi() {
   return apiRequest;
 }
 
-export default function YouTubePlayer({ videoId, title, seek, onTime }) {
+export default function YouTubePlayer({ ref, videoId, title, seek, onTime }) {
   const host = useRef(null);
+  const readyPlayer = useRef(null);
+
+  useImperativeHandle(ref, () => ({
+    seekTo(seconds) {
+      if (!readyPlayer.current) return;
+      readyPlayer.current.seekTo(seconds, true);
+      onTime(seek, seconds);
+    },
+  }), [seek, onTime]);
 
   useEffect(() => {
     const params = new URLSearchParams({
@@ -47,16 +56,19 @@ export default function YouTubePlayer({ videoId, title, seek, onTime }) {
         events: {
           onReady: ({ target }) => {
             if (!active) return;
+            readyPlayer.current = target;
             const readTime = () => {
               const seconds = target.getCurrentTime();
-              if (Number.isFinite(seconds) && seconds >= 0) onTime(seek, Math.floor(seconds));
+              if (Number.isFinite(seconds) && seconds >= 0) onTime(seek, seconds);
             };
             readTime();
             timer = window.setInterval(readTime, 500);
           },
           onError: () => {
+            if (!active) return;
+            readyPlayer.current = null;
             window.clearInterval(timer);
-            if (active) onTime(seek, null);
+            onTime(seek, null);
           },
         },
       });
@@ -64,6 +76,7 @@ export default function YouTubePlayer({ videoId, title, seek, onTime }) {
 
     return () => {
       active = false;
+      readyPlayer.current = null;
       window.clearInterval(timer);
       player?.destroy();
       iframe.remove();

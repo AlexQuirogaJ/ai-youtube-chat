@@ -49,7 +49,7 @@ Si la fuente no contiene la respuesta o no hay cuota, la app lo explica y no sim
 | --- | --- |
 | Modelo | Modelo inicial de OpenRouter, capacidad, estrategia de contexto y salida máxima |
 | Constantes de límites | Valores numéricos de contexto generoso y cuotas diarias; ver [guardrails](features/usage-guardrails.md) |
-| AWS | Región, infraestructura como código, adaptador FastAPI/Lambda y empaquetado; CloudFront y API Gateway son propuestas en la [arquitectura](../architecture/aws-deployment.md) |
+| AWS | Región, infraestructura como código, adaptador FastAPI/Lambda y empaquetado; CloudFront y API Gateway son propuestas en la [arquitectura](../architecture/archive/aws-lambda-proposal.md) |
 | Base de datos | PostgreSQL implementado en local; alojamiento en AWS pendiente. Ver [modelo relacional y migraciones](../architecture/relational-data.md) |
 | Identidad y datos | Sesión directa implementada. Quedan la retención, el borrado de cuenta y la revisión de datos enviados al proveedor |
 | Fuente | Español e inglés como valores configurables. Quedan confirmar los límites de extracción y comprobar yt-dlp desde Lambda |

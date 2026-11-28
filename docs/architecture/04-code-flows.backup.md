@@ -177,4 +177,4 @@ sequenceDiagram
 | **GET `/api/prompts/{prompt_id}`** | **API ·** [`get_prompt(prompt_id: UUID, account: CurrentAccount) → PromptDTO`](../../apps/api/app/routes/chats.py#L363) llama a `owned_prompt` y serializa el resultado de PostgreSQL. |
 | **GET `/api/chats/{chat_id}/transcript?download=true`** | **API ·** [`get_transcript`](../../apps/api/app/routes/chats.py#L295) devuelve una `Response` de texto con `Content-Disposition: attachment`. [`timestamp(seconds: float) → str`](../../apps/api/app/routes/chats.py#L286) formatea los límites de cada segmento. |
 
-[Índice de arquitectura](overview.md) · [Nivel 3 · Componentes](03-components.md)
+[Índice de arquitectura](overview.md) · [Nivel 3 · Componentes](c4/03-components.md)

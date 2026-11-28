@@ -6,7 +6,7 @@
 
 [Comandos para ejecutar YT Chat en local](../README.md#ejecutar-en-local).
 
-[Probar YT Chat desde el móvil con ngrok](guides/ngrok-mobile-access.md).
+[Acceder a YT Chat desde otro dispositivo con ngrok](guides/ngrok-mobile-access.md).
 
 [Desplegar YT Chat en una EC2 con Docker Compose y Cloudflare](guides/aws-deployment.md).
 
@@ -31,18 +31,20 @@ docs/
 ├── README.md
 ├── architecture/
 │   ├── overview.md
-│   ├── 01-system-context.md
-│   ├── 02-containers.md
-│   ├── 03-components.md
-│   ├── 04-code-flows.md
+│   ├── c4/
+│   │   ├── 01-system-context.md
+│   │   ├── 02-containers.md
+│   │   ├── 03-components.md
+│   │   └── 04-code-flows.md
+│   ├── archive/
+│   │   ├── aws-lambda-proposal.md
+│   │   └── canvas-guide.md
+│   ├── 04-code-flows.backup.md
 │   ├── backend.md
+│   ├── caddy-cache-control.md
 │   ├── google-authentication.md
-│   ├── video-question-flow.md
-│   ├── aws-deployment.md
 │   ├── relational-data.md
-│   ├── canvas-guide.md
-│   └── diagrams/
-│       └── yt-chat-architecture.tldraw
+│   └── video-question-flow.md
 ├── guides/
 │   ├── aws-deployment.md
 │   ├── google-sign-in-local.md
@@ -77,4 +79,4 @@ docs/
 
 Los nombres de archivos están en inglés y el contenido en español. Cada regla tiene un documento responsable; los demás enlazan a él. Se distinguen los estados **propuesto**, **implementado**, **validado** y **abierto**. Un plan o una imagen no demuestra implementación.
 
-Todavía no existen fichas de servicios, Q&A ni capturas de la app. La evaluación previa de almacenamiento se conserva como material histórico. Las áreas restantes se añadirán cuando haya contenido real. Las vistas C4 se editan en los bloques Mermaid del Markdown. El [lienzo original](architecture/canvas-guide.md) queda como referencia histórica.
+Todavía no existen fichas de servicios, Q&A ni capturas de la app. La evaluación previa de almacenamiento se conserva como material histórico. Las áreas restantes se añadirán cuando haya contenido real. Las vistas C4 se editan en los bloques Mermaid de `architecture/c4/`.

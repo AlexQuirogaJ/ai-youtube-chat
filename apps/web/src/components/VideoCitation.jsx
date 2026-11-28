@@ -17,11 +17,11 @@ function CitationTime({ seconds }) {
 
 function CitationList({ segments, videoId, onSeek, id, className }) {
   return <span id={id} className={`citation-list ${className}`} role="list" aria-label="Subtítulos citados">
-    {segments.map(segment => <span role="listitem" key={segment.id}>
-      <a className="citation-list-link" href={citationHref(videoId, segment.start)}
-        onClick={event => onSeek(event, segment.start)}>
-        <CitationTime seconds={segment.start} />
-        {segment.text && <q>{segment.text}</q>}
+    {segments.map(({ id, start, text, excerpt }) => <span role="listitem" key={id}>
+      <a className="citation-list-link" href={citationHref(videoId, start)}
+        onClick={event => onSeek(event, start)}>
+        {(excerpt || text) && <q>{excerpt || text}</q>}
+        <CitationTime seconds={start} />
       </a>
     </span>)}
   </span>;
@@ -33,12 +33,12 @@ export default function VideoCitation({ segments, punctuation, continued, videoI
   const preview = useRef(null);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [{ start: seconds, text: subtitle }] = segments;
+  const [{ start: seconds }] = segments;
   const grouped = segments.length > 1;
   const punctuationAfterList = expanded && continued;
-  const canPreview = !expanded && (grouped || Boolean(subtitle));
+  const canPreview = !expanded;
   const time = formatDuration(seconds);
-  const href = citationHref(videoId, seconds);
+  const citationLabel = grouped ? `${segments.length} citas` : '1 cita';
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -46,11 +46,14 @@ export default function VideoCitation({ segments, punctuation, continued, videoI
     const reference = link.closest('.citation-reference');
     const card = preview.current;
     const messages = link.closest('.messages');
+    const tableScroll = link.closest('.answer-table-scroll');
 
     function positionPreview() {
       const anchor = link.getBoundingClientRect();
       const scrollArea = messages.getBoundingClientRect();
-      if (anchor.bottom <= scrollArea.top || anchor.top >= scrollArea.bottom) {
+      const tableArea = tableScroll?.getBoundingClientRect();
+      if (anchor.bottom <= scrollArea.top || anchor.top >= scrollArea.bottom
+        || (tableArea && (anchor.right <= tableArea.left || anchor.left >= tableArea.right))) {
         setOpen(false);
         return;
       }
@@ -82,12 +85,14 @@ export default function VideoCitation({ segments, punctuation, continued, videoI
     observer.observe(messages);
     observer.observe(card);
     messages.addEventListener('scroll', positionPreview);
+    tableScroll?.addEventListener('scroll', positionPreview);
     window.addEventListener('resize', positionPreview);
     document.addEventListener('pointerdown', dismissOutside);
     document.addEventListener('keydown', dismissOnEscape);
     return () => {
       observer.disconnect();
       messages.removeEventListener('scroll', positionPreview);
+      tableScroll?.removeEventListener('scroll', positionPreview);
       window.removeEventListener('resize', positionPreview);
       document.removeEventListener('pointerdown', dismissOutside);
       document.removeEventListener('keydown', dismissOnEscape);
@@ -120,40 +125,29 @@ export default function VideoCitation({ segments, punctuation, continued, videoI
       if (event.pointerType === 'mouse' && !event.currentTarget.querySelector(':focus-visible')) setOpen(false);
     }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-    {grouped ? <span className="citation-group-label">
+    <span className="citation-group-label">
       <button ref={trigger} className="citation-group-trigger" type="button" aria-expanded={expanded}
-        aria-controls={expanded ? contentId : undefined} aria-label={`${segments.length} citas de subtítulos desde ${time}`}
+        aria-controls={expanded ? contentId : undefined} aria-label={`${citationLabel} de subtítulos desde ${time}`}
         onFocus={previewOnFocus} onClick={toggleExpanded}>
         <Play size={12} fill="currentColor" aria-hidden="true" />
         <span>{time}</span>
-        <span className="citation-group-count" aria-hidden="true">· +{segments.length - 1}</span>
+        {grouped && <span className="citation-group-count" aria-hidden="true">· +{segments.length - 1}</span>}
         <ChevronDown className="citation-group-chevron" size={13} aria-hidden="true" />
       </button>
       {!punctuationAfterList && punctuation}
-    </span> : <a ref={trigger} className="video-citation" href={href} aria-label={`Saltar a ${time} en el vídeo`}
-      aria-describedby={open ? contentId : undefined}
-      onFocus={previewOnFocus} onClick={event => seek(event, seconds)}>{time}</a>}
+    </span>
     {expanded && <CitationList id={contentId} className="citation-list-expanded" segments={segments}
       videoId={videoId} onSeek={seek} />}
     {punctuationAfterList && punctuation}
     {open && <span ref={preview} className="citation-preview">
       <span className="citation-preview-card">
-        {grouped ? <>
-          <span className="citation-preview-heading">
-            <span>Subtítulos</span><span className="citation-preview-count">{segments.length} citas</span>
-          </span>
-          <CitationList className="citation-list-preview" segments={segments} videoId={videoId} onSeek={seek} />
-          <button type="button" className="citation-preview-action citation-preview-expand" onClick={toggleExpanded}>
-            Expandir citas <ChevronDown size={14} aria-hidden="true" />
-          </button>
-        </> : <>
-          <span className="citation-preview-heading">
-            <CitationTime seconds={seconds} />
-            <span>Subtítulos</span>
-          </span>
-          <q id={contentId} className="citation-preview-excerpt">{subtitle}</q>
-          <a className="citation-preview-action" href={href} onClick={event => seek(event, seconds)}>Ir al momento del vídeo</a>
-        </>}
+        <span className="citation-preview-heading">
+          <span>Subtítulos</span><span className="citation-preview-count">{citationLabel}</span>
+        </span>
+        <CitationList className="citation-list-preview" segments={segments} videoId={videoId} onSeek={seek} />
+        <button type="button" className="citation-preview-action citation-preview-expand" onClick={toggleExpanded}>
+          {grouped ? 'Expandir citas' : 'Expandir cita'} <ChevronDown size={14} aria-hidden="true" />
+        </button>
       </span>
     </span>}
   </span>;
