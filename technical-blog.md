@@ -8,19 +8,9 @@
 
 La barra lateral izquierda da acceso al **historial**. El **vídeo** ocupa el centro, con la línea de tiempo debajo del reproductor, y el **chat** se muestra a la derecha. Un separador ajustable permite cambiar el ancho del chat.
 
-<p align="center">
-  <img src="assets/desktop_math_video_mockup.png" alt="YT Chat en escritorio con el vídeo, la selección del tramo y el chat" width="90%">
-</p>
-
 ### Móvil
 
 El selector inferior **Vídeo / Chat** alterna entre la conversación y el reproductor con los controles del tramo. El botón **Abrir historial**, junto al selector, despliega el panel lateral para recuperar otro chat.
-
-<p align="center">
-  <img src="assets/mobile_history_mockup.png" alt="Historial de conversaciones en el móvil" width="32%">
-  <img src="assets/mobile_video_mockup.png" alt="Reproductor y selección del tramo en el móvil" width="32%">
-  <img src="assets/mobile_chat_mockup.png" alt="Conversación sobre un vídeo en el móvil" width="32%">
-</p>
 
 ### Funciones
 
@@ -28,11 +18,6 @@ El selector inferior **Vídeo / Chat** alterna entre la conversación y el repro
 - **Historial y etiquetas.** Inicia sesión con Google para recuperar tus conversaciones y filtrarlas por etiquetas.
 - **Prompts reutilizables.** Guarda instrucciones para tareas recurrentes o asigna un rol al chat, como tutor de idiomas para explicar vocabulario en contexto o profesor para aclarar un concepto con ejemplos.
 - **Exportación a Markdown.** Copia o descarga una conversación para guardarla en tus notas.
-
-## Demos
-
-- [Demo de escritorio · WebM](assets/desktop_demo.webm)
-- [Demo para móviles · WebM](assets/mobile_demo.webm)
 
 ## Tecnologías y arquitectura
 
@@ -145,8 +130,6 @@ sequenceDiagram
 | `accounts` | `id` (UUID interno), `google_sub` (el `sub` del ID token, único) y `display_name`. FastAPI vincula la cuenta de Google por `google_sub`. |
 | `sessions` | `token_hash` (SHA-256 del valor de `ytchat_session`, clave primaria), `account_id` (referencia a `accounts.id`) y `expires_at` (siete días desde el inicio de sesión). |
 
-[Flujo de autenticación con Google](docs/architecture/google-authentication.md) · [Rutas de autenticación](apps/api/app/routes/auth.py) · [Modelos de PostgreSQL](apps/api/app/models.py)
-
 ### Caducidad y cierre de sesión
 
 FastAPI emite `ytchat_session` como cookie de sesión del navegador. La vigencia que aplica el servidor está en `sessions.expires_at`, siete días desde el inicio de sesión. Aunque el navegador siga enviando la cookie pasada esa fecha, FastAPI rechaza la sesión al consultar una ruta protegida. Si el navegador ya descartó la cookie o el hash del token dejó de existir en `sessions`, la API devuelve el mismo `401 session_required`. React vuelve a mostrar el acceso con Google al recibir ese código.
@@ -248,8 +231,6 @@ sequenceDiagram
 | `GET /api/chats/{chat_id}/transcript` | ID del chat y, opcionalmente, `download=true`. | `200` con la **transcripción de la pista activa para todo el vídeo** en `segments`. Con `download=true`, devuelve un archivo de texto con marcas de tiempo. |
 | `POST /api/chats/{chat_id}/subtitles/refresh` | ID del chat, sin cuerpo. | Vuelve a descargar la pista activa y devuelve `200` con el chat. Si la transcripción cambió, el chat pasa a usar la nueva versión. |
 
-[Selector de React](apps/web/src/components/VideoPanel.jsx) · [Rutas de FastAPI](apps/api/app/routes/chats.py) · [Modelos de PostgreSQL](apps/api/app/models.py)
-
 ### Prompts guardados y etiquetas de los chats
 
 En **Mis prompts** puedes guardar un título y unas instrucciones para reutilizarlas en cualquier chat de tu cuenta. FastAPI guarda ambos campos en `saved_prompts`, junto con el `id` del prompt y el `account_id`. Al abrir el espacio de trabajo, React carga el catálogo para que puedas editar los prompts o seleccionarlos al preparar una pregunta.
@@ -266,7 +247,7 @@ Las **etiquetas** se asignan a cada chat de vídeo y sirven para filtrar el hist
 
 ### Generación de la respuesta y validación de las citas
 
-Puedes escribir una pregunta, seleccionar un prompt desde **Mis prompts** o combinar ambos. Con un prompt seleccionado, el cuadro de texto permite añadir una indicación para ese turno. React envía su ID en `prompt_id` y el texto opcional en `question`, junto con `context_version` y `operation_id`. FastAPI comprueba que el chat y el prompt pertenecen a la cuenta y que el contexto sigue vigente. El turno conserva una copia del título, las instrucciones y el texto adicional en `prompt_snapshot`, de modo que una edición posterior del prompt no cambia lo que quedó registrado.
+Puedes escribir una pregunta, seleccionar un prompt desde **Mis prompts** o combinar ambos. Con un prompt seleccionado, el cuadro de texto permite añadir una indicación para ese turno. Al preparar un nuevo envío, React genera un UUID con `crypto.randomUUID()` y lo envía como `operation_id`, junto con `context_version` y, según corresponda, `prompt_id` y `question`. FastAPI comprueba que el chat y el prompt pertenecen a la cuenta y que el contexto sigue vigente. El turno conserva una copia del título, las instrucciones y el texto adicional en `prompt_snapshot`, de modo que una edición posterior del prompt no cambia lo que quedó registrado.
 
 Para construir la petición al modelo, FastAPI prepara dos mensajes en `build_messages`.
 
@@ -332,29 +313,132 @@ El esquema fija la estructura. FastAPI valida el JSON con Pydantic, reconstruye 
 
 | Endpoint | Entrada | Respuesta |
 | --- | --- | --- |
-| `POST /api/chats/{chat_id}/turns` | `operation_id` y `context_version`. Admite `question`, `prompt_id` o ambos. La opción `allow_external_knowledge` habilita la búsqueda web. | `201` con el resultado del turno nuevo. Si la misma operación ya existe, `202` mientras siga pendiente o `200` si terminó. El turno incluye su estado, la respuesta y las citas disponibles. |
-| `GET /api/chats/{chat_id}/turns` | ID del chat y paginación opcional con `limit` y `offset`. | `200` con el historial paginado, incluidas las respuestas, las citas y el prompt que quedó registrado en cada turno. |
-| `GET /api/chats/{chat_id}/operations/{operation_id}` | ID del chat e ID de la operación. | `202` si el turno sigue pendiente, `200` si terminó y `404` si la operación no existe para ese chat. |
+| `POST /api/chats/{chat_id}/turns` | `chat_id` (UUID) en la ruta. El cuerpo JSON requiere `operation_id` (UUID) y `context_version` (entero), además de `question` (texto), `prompt_id` (UUID) o ambos. `allow_external_knowledge` es un booleano opcional que vale `false` por defecto. | `201` con el turno nuevo tras la generación. Si la misma operación ya existe, devuelve el turno con `202` mientras siga pendiente o `200` si terminó. |
+| `GET /api/chats/{chat_id}/turns` | `chat_id` (UUID) en la ruta. Parámetros de consulta opcionales `limit` y `offset` (enteros, `30` y `0` por defecto). | `200` con un objeto JSON que contiene `items` (lista de turnos) y `next_offset` (entero o `null`). React usa esta ruta para cargar la conversación al abrir un chat guardado. |
 
-[Construcción de mensajes y esquema](apps/api/app/generation.py) · [Rutas de turnos](apps/api/app/routes/turns.py)
+El objeto JSON de un turno incluye `id` (UUID del turno), `operation_id` (UUID del envío), `status` (`pending`, `completed` o `failed`), `answer` (texto o `null`) y `citations` (lista de citas). También incluye el prompt registrado, si se usó, y el código de error si la generación falló.
 
-### Recuperación tras un fallo de conexión
+### Recuperación de un turno tras un fallo de conexión
 
-Si se pierde la respuesta HTTP, React consulta el turno por su identificador de operación. Si el turno sigue pendiente, el cliente consulta su estado hasta que termina. Si la operación no llegó a registrarse, React repite el envío con el mismo identificador. La API reconoce los reenvíos ya registrados y devuelve el turno existente, sin reservar cuota otra vez.
+Cuando FastAPI admite la pregunta, crea dos registros en PostgreSQL dentro de la misma transacción. En `operations` registra el envío y en `turns` crea el turno pendiente. Al terminar la generación, actualiza ese mismo turno con la respuesta o el error.
+
+| Tabla | Campos | Contenido |
+| --- | --- | --- |
+| `operations` | `account_id`, `id`, `chat_id` | UUID de la cuenta, del envío y del chat. `id` es el `operation_id` que envía React y, junto con `account_id`, forma la clave primaria. |
+| `operations` | `fingerprint` | Huella SHA-256 de la petición validada y serializada como JSON. Para calcularla se omite `allow_external_knowledge` cuando vale `false`. Permite comprobar que un reintento con el mismo UUID corresponde al mismo envío. |
+| `turns` | `id`, `chat_id`, `operation_id`, `source_id` | UUID del turno, del chat, del envío y de la fuente de subtítulos utilizada. |
+| `turns` | `context_version`, `range_start`, `range_end`, `question`, `prompt_snapshot` | Versión del contexto, tramo en segundos, pregunta en texto y copia del prompt en JSON, si se usó. |
+| `turns` | `answer`, `web_answer`, `citations`, `web_sources` | Respuesta sobre el vídeo y respuesta web en columnas de texto. Las citas y las fuentes web se guardan en columnas JSON. |
+| `turns` | `status`, `error`, `insufficient_evidence`, `created_at`, `expires_at` | Estado, código de error si falla, indicador de evidencia insuficiente, fecha de creación y plazo a partir del cual el turno pendiente se considera interrumpido. |
+
+El registro de `operations` se conserva al completar o borrar el turno. Así, una consulta tardía recupera el resultado guardado o devuelve `410 turn_removed` si se borró el turno y el chat sigue existiendo.
+
+Si React pierde la conexión antes de recibir la respuesta al enviar una pregunta, consulta a FastAPI por el `operation_id`. Solo reintenta el envío si la API indica que la operación no existe. El reintento conserva el identificador original, así que FastAPI devuelve el turno existente si el primer envío ya lo había creado. Así se evitan turnos duplicados y el doble consumo de cuota.
 
 ```mermaid
 sequenceDiagram
     participant W as React
     participant A as FastAPI
     participant D as PostgreSQL
-    W->>A: Consulta el ID de operación tras el fallo de envío
-    A->>D: Busca el turno asociado
-    alt Operación registrada
-        A-->>W: Devuelve el turno pendiente o definitivo
-    else Operación ausente
-        A-->>W: Devuelve 404
-        W->>A: Repite el envío con el mismo ID
+    W->>W: Genera operation_id con crypto.randomUUID()
+    W->>A: Envía la pregunta con operation_id
+    Note over W,A: React pierde la conexión antes de recibir la respuesta
+    W->>A: Consulta la operación por su ID
+    A->>D: Busca la operación y el turno
+    alt El turno ya terminó
+        A-->>W: 200 con el resultado guardado
+    else El turno sigue pendiente
+        A-->>W: 202 con el turno pendiente
+    else El turno se borró
+        A-->>W: 410 turn_removed
+    else La operación no existe
+        A-->>W: 404 operation_not_found
+        W->>A: Reintenta una vez con el mismo cuerpo y operation_id
+        A-->>W: 201 si lo crea, 200 o 202 si ya existe
+    end
+    opt El último estado recibido es pendiente
+        loop Cada dos segundos mientras siga pendiente
+            W->>A: Consulta la misma operación
+            A->>D: Lee el estado del turno
+            A-->>W: 202 si sigue pendiente o 200 si terminó
+        end
     end
 ```
 
-[Diagramas C4 y flujos de código](docs/architecture/overview.md)
+| Endpoint | Entrada | Respuesta durante la recuperación |
+| --- | --- | --- |
+| `GET /api/chats/{chat_id}/operations/{operation_id}` | Dos UUID en la ruta, `chat_id` y `operation_id`. Sin cuerpo. | `200` con el objeto JSON del turno si terminó o `202` si sigue pendiente. Devuelve `404 operation_not_found` si la operación no existe en ese chat y `410 turn_removed` si existe pero se borró el turno. |
+| `POST /api/chats/{chat_id}/turns` | `chat_id` (UUID) en la ruta y el mismo cuerpo JSON del envío original, incluido su `operation_id` (UUID). | `201` con el turno nuevo. Si la operación ya existe, devuelve el turno con `200` si terminó o `202` si sigue pendiente. |
+
+## Despliegue en AWS
+
+YT Chat también se desplegó en una instancia de **Amazon EC2 (Elastic Compute Cloud)**, con la web y la API ejecutándose en contenedores de Docker Compose. La base de datos PostgreSQL se aloja por separado en **Amazon RDS (Relational Database Service)**. Esta separación permite reconstruir los contenedores o reemplazar la instancia de EC2 y volver a conectar la aplicación a la misma base de datos, donde se guardan el historial de chats, las etiquetas y los prompts.
+
+### Red, EC2 y base de datos
+
+El primer paso fue crear una **VPC (Virtual Private Cloud)**, una red virtual aislada dentro de AWS. Una **subred** es una parte de esa red con su propio rango de direcciones IP, situada en una zona de disponibilidad (AZ). La VPC de YT Chat se dividió en cuatro subredes repartidas entre dos zonas, con una pública y una privada en cada zona. Las públicas tienen una ruta directa a la puerta de enlace a Internet de la VPC.
+
+La instancia EC2 pertenece a una sola subred, que es pública, y tiene dos direcciones asociadas. Su **IP privada** pertenece al rango de esa subred y se usa para comunicarse dentro de la VPC. Su **IP elástica** es la dirección pública fija que Cloudflare usa para reenviarle las peticiones HTTPS. Por la ruta a Internet también salen las solicitudes de la aplicación a OpenRouter y las de `yt-dlp` a YouTube para obtener subtítulos. 
+
+Las dos subredes privadas forman el grupo de subredes de RDS. AWS exige que el grupo abarque al menos dos zonas de disponibilidad (AZ), aunque PostgreSQL solo use una en **Single-AZ**. Cuando FastAPI se conecta a PostgreSQL, el tráfico va de la IP privada de EC2 a la IP privada de RDS. Las rutas internas de la VPC conectan ambas subredes y todo el tráfico de esa conexión permanece dentro de la VPC. La conexión se cifra con TLS y el grupo de seguridad de RDS solo permite conexiones a PostgreSQL desde el grupo asignado a EC2.
+
+La instancia EC2 arranca desde un volumen de **Amazon EBS (Elastic Block Store)** de 20 GiB. En ese disco se guardan Ubuntu Server 24.04 LTS, las imágenes de Docker, la copia local del repositorio, los archivos de configuración del despliegue, los certificados instalados en la instancia y la clave privada de Caddy.
+
+El navegador, Cloudflare y FastAPI verifican certificados de servidor distintos en sus conexiones TLS.
+
+- **Cloudflare → Caddy.** El certificado de origen y su clave privada se generaron desde el panel de Cloudflare y se copiaron a `/etc/yt-chat/tls/origin.pem` y `/etc/yt-chat/tls/origin.key`, respectivamente. Caddy presenta el certificado a Cloudflare y usa la clave para demostrar que la posee. La clave privada permanece en EC2.
+- **FastAPI → PostgreSQL.** RDS gestiona y presenta su propio certificado de servidor. FastAPI lo verifica con los certificados de las autoridades de confianza de AWS, descargados del sitio oficial de RDS y guardados en `/etc/yt-chat/rds-ca.pem`.
+- **Navegador → Cloudflare.** Cloudflare gestiona el certificado público del subdominio y lo presenta al navegador.
+
+Separar PostgreSQL de la aplicación permite reemplazar la EC2 y conectar la nueva instancia a la misma base de datos. RDS se encarga de aplicar parches y hacer copias automáticas. Si se borran datos por error, esas copias permiten restaurar la base en una nueva instancia al momento anterior al borrado, dentro del periodo de retención. La desventaja de RDSes que suma un coste al de la EC2. Alojar PostgreSQL en esa misma máquina con un volumen EBS persistente podría reducir el gasto de la demo, aunque dejaría las copias, la restauración y los parches a cargo del proyecto. 
+
+Finalmente, para administrar el servidor se usó **Session Manager**, de AWS Systems Manager. El servicio abre una terminal remota y **AWS IAM (Identity and Access Management)** controla quién tiene permiso para acceder. El puerto de SSH queda cerrado.
+
+### Publicación de la aplicación
+
+Desde la terminal de EC2 se descargó el código de GitHub y se construyeron las imágenes con Docker Compose. Como se ha mencionado, **Caddy** sirve el frontend compilado de React y reenvía las peticiones a `/api` a **FastAPI** dentro de la red de Docker. De este modo, el navegador usa el mismo dominio para cargar la web y consultar la API. La configuración de producción y las credenciales se guardan en la instancia, fuera del repositorio y antes de arrancar la aplicación se aplicaron las migraciones de PostgreSQL con Alembic.
+
+#### DNS y certificados HTTPS
+
+**Cloudflare** publica el subdominio mediante un registro **`CNAME`** que apunta al nombre DNS público de EC2, el cual resuelve a su IP elástica. Con el proxy activado, el navegador recibe direcciones de Cloudflare al resolver el subdominio. Cloudflare filtra las peticiones con su firewall de aplicaciones web (WAF) antes de reenviarlas a EC2. El grupo de seguridad de la instancia limita el acceso HTTPS a las direcciones de Cloudflare.
+
+En el apartado de red se describieron tres conexiones TLS. Una conecta FastAPI, en EC2, con PostgreSQL, en RDS. Las otras dos son **conexiones HTTPS** y usan certificados distintos para el mismo subdominio público.
+
+- **Navegador → Cloudflare.** El navegador valida el certificado público que Cloudflare gestiona mediante **Universal SSL**. En la comprobación del subdominio de YT Chat, la autoridad emisora fue **Google Trust Services**.
+- **Cloudflare → EC2.** Caddy presenta el certificado de origen emitido por **Cloudflare Origin CA**. En modo **Full (strict)**, Cloudflare verifica el certificado y que cubra el subdominio.
+
+```mermaid
+flowchart LR
+    Browser["Navegador"] -->|"HTTPS · certificado público"| CF["Cloudflare · DNS y WAF"]
+    CF -->|"HTTPS · certificado de Cloudflare Origin CA"| Caddy
+    subgraph EC2["Amazon EC2 · Docker Compose"]
+        Caddy["Caddy · sirve React"] -->|"/api"| API["FastAPI"]
+    end
+    API -->|"TLS · red privada"| DB[("Amazon RDS · PostgreSQL")]
+```
+
+Tras el despliegue se probó manualmente la aplicación desde su URL pública. Se abrió la web, se inició sesión con Google, se importó un vídeo con subtítulos y se envió una pregunta. Al recargar la página se comprobó que el chat seguía disponible, lo que confirmó que la API podía guardar y recuperar el historial de PostgreSQL.
+
+Las actualizaciones se publican manualmente desde Session Manager. Se traen los cambios de GitHub, se reconstruyen las imágenes afectadas y, si cambia el esquema, se aplican las migraciones antes de arrancar la nueva versión de la API.
+
+### Limitaciones del despliegue
+
+Cuando se importa un vídeo, `yt-dlp` solicita los subtítulos a YouTube desde la EC2. YouTube puede bloquear o limitar las peticiones que salen de una IP de centro de datos y pedir una verificación para confirmar que el acceso no viene de un bot. En ese caso, el vídeo puede seguir reproduciéndose en el navegador mientras falla la importación de los subtítulos en el servidor.
+
+En las pruebas del despliegue, las cookies de una sesión autenticada de YouTube permitieron descargar subtítulos con `yt-dlp` durante unas horas. Cuando YouTube dejó de aceptar esa sesión, la descarga volvió a fallar. Repetir la autenticación cada pocas horas hacía inviable mantener la importación disponible de forma continua. Estas cookies corresponden a la sesión que usa el servidor para acceder a YouTube. El inicio de sesión con Google en YT Chat es independiente.
+
+Otra opción sería enviar las peticiones a través de proxies residenciales, que usan direcciones IP de conexiones domésticas pero el coste de contratar ese servicio sería demasiado alto para el propósito de esta demo.
+
+### Costes
+
+Los recursos de AWS se identifican con la etiqueta del proyecto para consultar su gasto en **AWS Cost Explorer**. El coste medio diario de cada servicio y el total se calcularán para el mismo periodo. Los cargos de Cloudflare y OpenRouter, si los hay, se consultan en sus propias plataformas.
+
+| Servicio o recurso | Coste medio diario |
+| --- | ---: |
+| Amazon EC2 (instancia) | Pendiente |
+| Amazon EBS (volumen de EC2) | Pendiente |
+| IPv4 pública (IP elástica) | Pendiente |
+| Amazon RDS (PostgreSQL) | Pendiente |
+| Cloudflare | Pendiente |
+| OpenRouter | Pendiente |
+| **Total** | **Pendiente** |
