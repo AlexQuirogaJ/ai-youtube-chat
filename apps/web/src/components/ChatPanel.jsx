@@ -340,7 +340,7 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
         </div>
         <p id={previewId} hidden={!preview}>{chosen.instructions}</p>
       </div>}
-      {suggestRag && <p className="field-error" role="alert">
+      {suggestRag && <p className="field-error context-limit-warning" role="alert">
         El contexto de la pregunta supera el límite. El filtro inteligente usa solo los subtítulos más relevantes del tramo.{' '}
         <button className="text-button" type="button" disabled={sourceOptionsDisabled} onClick={() => {
           setUseRag(true);

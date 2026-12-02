@@ -1943,6 +1943,10 @@ button:hover:not(:disabled) {
   color: var(--accent);
 }
 
+.context-limit-warning {
+  margin-bottom: 6px;
+}
+
 .question-form {
   display: flex;
   align-items: center;

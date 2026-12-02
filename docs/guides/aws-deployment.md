@@ -21,6 +21,7 @@ flowchart TB
 
     API -->|"TLS · 5432"| DB["RDS · PostgreSQL 17"]
     API -->|"HTTPS"| External["Google · autenticación<br/>YouTube · subtítulos<br/>OpenRouter · generación"]
+    API -->|"HTTPS · Filtro inteligente"| Gemini["Gemini · embeddings"]
 ```
 
 ### Despliegue y administración
@@ -53,6 +54,7 @@ flowchart TB
 | AWS Billing, Cost Explorer y AWS Budgets | Permiten activar la etiqueta del proyecto, desglosar el gasto y configurar un aviso de presupuesto opcional. |
 | GitHub y registros de imágenes base | GitHub aloja el código fuente. Docker descarga las imágenes base en EC2 y construye las dos imágenes del proyecto allí. |
 | Google, YouTube y OpenRouter | Proporcionan el inicio de sesión, los subtítulos y la generación de respuestas. |
+| Gemini y LanceDB | Gemini calcula los embeddings. LanceDB busca los fragmentos relevantes en memoria dentro de FastAPI. |
 
 ## Qué hace Caddy y cómo funciona HTTPS
 
@@ -446,12 +448,22 @@ cd repo
    MAX_OUTPUT_TOKENS=3500
    DAILY_USER_REQUESTS=15
    DAILY_GLOBAL_REQUESTS=100
+
+   # Filtro inteligente (opcional). Rellena la clave para habilitarlo.
+   GEMINI_API_KEY=
+   GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+   RAG_CACHE_MAX_BYTES=1000000000
+   RAG_TIMEOUT=45
+   RAG_CHUNK_SECONDS=15
+   RAG_MAX_RESULTS=20
    ```
 
    - **Modelo y límites.** `MODEL_CONTEXT_WINDOW` debe ser el tamaño de contexto documentado para `OPENROUTER_MODEL`. La suma de `MAX_CONTEXT_TOKENS` y `MAX_OUTPUT_TOKENS` debe caber en esa ventana. Los cuatro límites del ejemplo son los valores predeterminados de la API. Puedes copiar los de `apps/api/.env` si quieres mantener los mismos límites de tokens y las mismas cuotas diarias por usuario y global en EC2. [Configuración de la API](../../apps/api/app/config.py)
-   - **RAG.** Para habilitarlo, añade `GEMINI_API_KEY` a `api.env`. Puedes cambiar `GEMINI_EMBEDDING_MODEL` y ajustar `RAG_CACHE_MAX_BYTES` según la memoria disponible para FastAPI. [Configuración de RAG](../../apps/api/README.md)
+   - **Filtro inteligente (opcional).** Rellena `GEMINI_API_KEY` para habilitarlo. El ejemplo muestra los valores predeterminados del modelo de embeddings, la caché, el tiempo máximo de recuperación en segundos, la duración objetivo de cada fragmento en segundos y el máximo de fragmentos por pregunta. Puedes omitir esas cinco líneas para usar sus valores predeterminados. Si la API ya está en marcha, recrea su contenedor siguiendo el paso 9 para cargar los cambios. [Configuración de la API](../../apps/api/README.md#ejecutar-en-local)
    - **Cuentas autorizadas.** Copia `GOOGLE_ALLOWED_EMAILS` de local como un array JSON si quieres autorizar las mismas cuentas en EC2. Autoriza al menos una cuenta mediante un correo Gmail verificado o un identificador `sub` en `GOOGLE_ALLOWED_SUBJECTS`. Si rellenas ambas listas, basta con que la cuenta aparezca en una de ellas.
    - **Base de datos.** En EC2, `DATABASE_URL` apunta a RDS. `YTCHAT_DB_VOLUME` selecciona el volumen de PostgreSQL en `compose.db.yaml` para desarrollo local. [Compose de PostgreSQL local](../../apps/api/compose.db.yaml)
+
+   El Filtro inteligente usa LanceDB en memoria dentro del proceso de FastAPI. Los índices se reconstruyen cuando vuelven a necesitarse después de un reinicio. `RAG_CACHE_MAX_BYTES` limita el tamaño estimado de los índices en caché por proceso y su valor predeterminado es `1000000000` (1 GB). En una EC2 de 2 GiB, ajusta ese valor dejando margen para FastAPI, la creación de índices, Docker y el sistema. [Implementación de la caché](../../apps/api/app/rag.py)
 
    En `DATABASE_URL`, sustituye `ENDPOINT_RDS` por el mismo nombre DNS que usaste con `psql -h`, sin `https://` ni puerto. Sustituye `CLAVE_CODIFICADA` por la contraseña de `ytchat_app` codificada para la URL. Por ejemplo, una contraseña ficticia `Demo@2026%` se escribe `Demo%402026%25` en la URL. Codifica solo la contraseña. Si tienes `python3`, puedes obtener el valor codificado con este comando, que oculta la entrada al escribir.
 
@@ -561,6 +573,8 @@ docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env exec -T api py
 
    Comprueba también el inicio de sesión con una cuenta autorizada, la importación de un vídeo público con subtítulos y el envío de una pregunta. Recarga la página y verifica que se conserva el chat.
 
+   Si configuraste `GEMINI_API_KEY`, selecciona un tramo con subtítulos, activa **Filtro inteligente** y envía una pregunta sobre ese tramo. Comprueba que se genera la respuesta y abre **Fragmentos seleccionados** para verificar que contiene subtítulos del tramo elegido. `/api/ready` comprueba la conexión a RDS. La pregunta con el filtro verifica también la recuperación de subtítulos con Gemini y LanceDB.
+
    Comprueba desde fuera de AWS que el grupo de seguridad aplica la restricción. Sustituye la IP de ejemplo por la IP elástica de EC2 y ejecuta `curl --connect-timeout 5 --resolve chat.tudominio.com:443:203.0.113.10 https://chat.tudominio.com/`. La conexión directa debe quedar bloqueada. La URL pública del bloque anterior debe seguir respondiendo a través de Cloudflare.
 
    | Síntoma | Qué revisar |
@@ -572,6 +586,7 @@ docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env exec -T api py
    | Google rechaza el origen o se pierde la sesión | URL exacta en Google y `WEB_ORIGIN`, cuenta autorizada y regla de caché de la API. |
    | Fallan los subtítulos | Revisa los logs con `docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env logs --tail=100 api`. Si la web muestra «YouTube no permite obtener los subtítulos en este momento», consulta la [prueba de subtítulos con una cuenta de Google](#probar-la-descarga-de-subtítulos-con-una-cuenta-de-google). |
    | Falla la generación | Revisa los logs de `api`, el acceso desde EC2 a OpenRouter y la configuración del modelo. |
+   | Falla el Filtro inteligente | Revisa los logs de `api`, `GEMINI_API_KEY`, `GEMINI_EMBEDDING_MODEL` y el acceso HTTPS desde EC2 a `generativelanguage.googleapis.com`. |
 
 ### Probar la descarga de subtítulos con una cuenta de Google
 
@@ -707,7 +722,7 @@ cd /opt/yt-chat/repo
 
 - `cd /opt/yt-chat/repo` entra en la copia del repositorio desplegada en EC2.
 
-- **Actualizar.** Sube los cambios a GitHub y ejecuta el bloque de abajo. Si cambió solo React, construye y recrea `caddy`. Si cambió solo Python, construye y recrea `api`. Si cambian ambos, construye los dos y aplica las migraciones antes de recrearlos. Comprueba los endpoints públicos y el flujo que cambió.
+- **Actualizar.** Sube los cambios a GitHub y ejecuta el bloque de abajo. Si cambia un solo servicio y el esquema ya está al día, usa el bloque de ese servicio. Para actualizar ambos servicios o aplicar migraciones, sigue el bloque de actualización conjunta más abajo.
 
   ```sh
   git rev-parse HEAD && git pull --ff-only
@@ -743,13 +758,24 @@ cd /opt/yt-chat/repo
 
   - `up … --force-recreate … api` recrea la API para cargar los valores nuevos y espera a que pase la comprobación de salud.
 
-- **Con migraciones.** Guarda el SHA anterior y crea una copia o instantánea. Ejecuta `build api` del bloque anterior para construir la imagen y aplica los comandos de Alembic del paso 7. Si el esquema nuevo es incompatible con el backend en servicio, programa una ventana y detén la API antes de migrar. Después de comprobar la revisión, ejecuta este comando.
+- **Actualizar la API y el frontend con migraciones.** Usa este bloque para publicar la versión que incorpora el Filtro inteligente y la eliminación de cuentas. Esa versión cambia ambos servicios e incluye las revisiones `0007` y `0008`. Después del `git pull`, conserva el SHA anterior y crea una copia o instantánea de RDS antes de migrar. Si el esquema nuevo es incompatible con el backend en servicio, programa una ventana y detén la API antes de ejecutar `alembic upgrade head`.
+
+  Ejecuta los comandos de uno en uno y detente si alguno falla.
 
   ```sh
-  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --wait --no-deps --no-build api
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env build api caddy
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env run --rm --no-deps api alembic upgrade head
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env run --rm --no-deps api alembic current
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env run --rm --no-deps api alembic heads
   ```
 
-  - `up … api` arranca la API con la nueva imagen sobre el esquema actualizado y espera a que esté saludable.
+  Cuando `current` coincida con `heads` (`0008` en esa versión), recrea ambos servicios con las imágenes nuevas.
+
+  ```sh
+  docker compose -f compose.yaml --env-file /etc/yt-chat/deploy.env up -d --wait --no-build api caddy
+  ```
+
+  Si la actualización afecta solo a la API, usa `api` como único servicio en `build` y `up`. Si el esquema ya está al día, puedes pasar de `build` a `up`. Después del arranque, repite las comprobaciones del paso 8.
 
 - **Volver atrás.** Guarda el SHA que imprimió `git rev-parse HEAD`. Si el esquema sigue siendo compatible, ejecuta `git switch --detach SHA_ANTERIOR`, reconstruye los servicios afectados y levántalos con Compose. Si el esquema cambió de forma incompatible, sigue el procedimiento de recuperación de esa migración. Vuelve a la rama de despliegue con `git switch main` cuando estés listo para publicar otra versión.
 - **Renovar el certificado del origen.** Antes de su vencimiento, emite otro certificado para el mismo hostname en Cloudflare. Conserva una copia segura del par anterior y sustituye los dos archivos PEM en `/etc/yt-chat/tls`.
