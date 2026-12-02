@@ -33,9 +33,9 @@ El selector inferior **Vídeo / Chat** cambia entre el reproductor con los contr
 
 ## Demos
 
-[desktop_demo.webm](https://github.com/user-attachments/assets/bde4de6d-9008-498f-be01-7aa07bdde0d3)
+[desktop_demo.webm](https://github.com/user-attachments/assets/fab69abb-28d0-4f43-a3bc-e7922def9623)
 
-[mobile_demo.webm](https://github.com/user-attachments/assets/0d164318-3821-47a9-8a8a-8fc557ba7737)
+[mobile_demo.webm](https://github.com/user-attachments/assets/645e0eab-8edc-4ddb-a1ab-66fd8edea56c)
 
 
 ## Tecnologías y arquitectura
