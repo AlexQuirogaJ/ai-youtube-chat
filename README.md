@@ -25,7 +25,9 @@ El selector inferior **Vídeo / Chat** cambia entre el reproductor con los contr
 ### Funciones
 
 - **Control del vídeo y del tramo.** Desde la línea de tiempo de YT Chat puedes mover el marcador de reproducción y ajustar el inicio y el fin del tramo de contexto. Arrastra los marcadores o usa los botones de ajuste.
+- **Filtro inteligente.** Actívalo para buscar los subtítulos más relevantes dentro del tramo seleccionado. Debajo de la pregunta puedes consultar la búsqueda utilizada y desplegar los subtítulos recuperados.
 - **Historial y etiquetas.** Inicia sesión con Google para recuperar tus conversaciones y filtrarlas por etiquetas.
+- **Eliminar cuenta.** Desde el menú de perfil puedes borrar tu cuenta de YT Chat, sus sesiones, conversaciones, etiquetas y prompts guardados.
 - **Prompts reutilizables.** Guarda instrucciones para tareas recurrentes o asigna un rol al chat, como tutor de idiomas para explicar vocabulario en contexto o profesor para aclarar un concepto con ejemplos.
 - **Exportación a Markdown.** Copia o descarga una conversación para guardarla en tus notas.
 
@@ -47,7 +49,8 @@ El selector inferior **Vídeo / Chat** cambia entre el reproductor con los contr
 | **YouTube IFrame Player API** | Reproducción integrada y control de la posición del vídeo desde YT Chat. |
 | **`yt-dlp`** | Extracción de metadatos y subtítulos de YouTube. |
 | **OpenRouter** | Generación de respuestas con el modelo configurado y búsqueda web opcional. |
-| **HTTPX** | Cliente HTTP asíncrono para las solicitudes a OpenRouter y la descarga de subtítulos. |
+| **Gemini y LanceDB** | Embeddings y búsqueda híbrida de subtítulos para el Filtro inteligente. |
+| **HTTPX** | Cliente HTTP asíncrono para las solicitudes a OpenRouter y Gemini y la descarga de subtítulos. |
 | **PostgreSQL, SQLAlchemy, psycopg y Alembic** | Almacenamiento de chats, etiquetas y prompts, acceso a la base de datos y migraciones. |
 | **Docker Compose y Caddy** | Ejecución de los servicios, entrega del frontend y reenvío de las peticiones a la API. |
 
@@ -58,11 +61,13 @@ flowchart LR
     Google["Google Identity Services"]
     YouTube["YouTube"]
     Router["OpenRouter"]
+    Gemini["Gemini"]
 
     User -->|"Abre vídeos, ajusta el tramo y pregunta"| App
     App -->|"Inicio de sesión"| Google
     App -->|"Reproduce vídeos y obtiene subtítulos"| YouTube
     App -->|"Envía contexto y solicita respuestas"| Router
+    App -->|"Solicita embeddings para el Filtro inteligente"| Gemini
 ```
 
 Con Docker Compose, **Caddy** sirve los archivos del frontend y reenvía las peticiones a `/api` a **FastAPI**. El navegador accede a ambos servicios desde el mismo origen.
@@ -83,7 +88,7 @@ flowchart LR
 
 ### Cómo está implementado
 
-React envía a FastAPI el enlace del vídeo y los cambios en el tramo seleccionado. La API obtiene los subtítulos con `yt-dlp` y guarda en PostgreSQL la transcripción y los datos del chat. Cuando envías una pregunta, FastAPI reúne los subtítulos del tramo y el historial de ese contexto, solicita una respuesta a OpenRouter y comprueba las citas al vídeo antes de devolverlas al chat.
+React envía a FastAPI el enlace del vídeo y los cambios en el tramo seleccionado. La API obtiene los subtítulos con `yt-dlp` y guarda en PostgreSQL la transcripción y los datos del chat. Por defecto, FastAPI reúne los subtítulos del tramo y el historial de ese contexto. Con el **Filtro inteligente** activado, OpenRouter reformula la petición como consulta de búsqueda y FastAPI usa Gemini y LanceDB para recuperar los fragmentos más relevantes dentro del tramo. En ambos modos, OpenRouter genera la respuesta y FastAPI comprueba las citas frente a los subtítulos enviados al modelo. [Especificación del Filtro inteligente](docs/planning/features/transcript-rag.md)
 
 | Documento | Qué encontrarás |
 | --- | --- |
@@ -108,7 +113,7 @@ La filosofía del proyecto es **usar el modelo para aprender y analizar informac
 
 ### Limitaciones
 
-La extracción depende de que el vídeo tenga una pista de subtítulos accesible. Para generar cada respuesta, la aplicación envía los subtítulos del tramo seleccionado junto con el historial de ese contexto. **La duración que cabe en una consulta** depende de la densidad de los subtítulos, del historial y del límite de entrada configurado. Si la petición lo supera, puedes acortar el tramo. Una mejora prevista es recuperar solo los fragmentos relevantes mediante RAG para poder consultar tramos más largos.
+La extracción depende de que el vídeo tenga una pista de subtítulos accesible. La cantidad de subtítulos que cabe en una consulta depende de su densidad, del historial y del límite de entrada configurado. Si el tramo supera ese límite, puedes acortarlo o activar el **Filtro inteligente** para enviar solo los fragmentos recuperados que quepan en el contexto. Al crear el índice, el filtro envía a Gemini fragmentos de la transcripción del vídeo completo. La búsqueda y las citas se limitan al tramo seleccionado.
 
 ## Instalación
 
@@ -116,7 +121,7 @@ La extracción depende de que el vídeo tenga una pista de subtítulos accesible
 
 1. En **Google Auth Platform → Clients**, pulsa **Create client** y selecciona **Web application** en **Application type**. Añade `http://localhost` y `http://localhost:5173` a **Authorized JavaScript origins** y copia el ID del cliente. Si vas a publicar la aplicación, añade también el origen HTTPS que abrirás en el navegador. [Guía de inicio de sesión con Google](docs/guides/google-sign-in-local.md) · [Configuración del cliente OAuth en Google](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
 2. En **OpenRouter**, selecciona el workspace que usarás, por ejemplo **Default**, y crea una clave en **API keys → Create**. Elige un modelo que admita salida estructurada mediante JSON Schema. Si tu plan incluye presupuestos por workspace, puedes configurarlos en **Settings → Budgets**. [Crear una clave](https://learn.openrouter.ai/courses/first-request/create-an-api-key) · [Presupuestos por workspace](https://learn.openrouter.ai/courses/openrouter-for-admins/set-up-workspaces)
-3. Si vas a usar **Expandir fuente** en YT Chat, elige un modelo que admita llamadas a herramientas. En **Tools**, dentro de la configuración del workspace de OpenRouter, comprueba que **Web search** permita el motor **Parallel**. [Configuración de OpenRouter en el backend](apps/api/README.md#ejecutar-en-local) · [Herramientas de OpenRouter](https://openrouter.ai/tools)
+3. Si vas a usar **Búsqueda web** en YT Chat, elige un modelo que admita llamadas a herramientas. En **Tools**, dentro de la configuración del workspace de OpenRouter, comprueba que **Web search** permita el motor **Parallel**. [Configuración de OpenRouter en el backend](apps/api/README.md#ejecutar-en-local) · [Herramientas de OpenRouter](https://openrouter.ai/tools)
 
 ### Preparar los archivos de entorno
 
@@ -136,6 +141,7 @@ Configura estas variables en `apps/api/.env`. [Plantilla de la API](apps/api/.en
 | `GOOGLE_CLIENT_ID` | ID del cliente OAuth de Google. |
 | `GOOGLE_ALLOWED_EMAILS`, `GOOGLE_ALLOWED_SUBJECTS` | Listas opcionales en formato JSON para limitar el acceso por dirección verificada de `@gmail.com` o por identificador de Google (`sub`). |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Clave de API e identificador del modelo, con el formato `proveedor/modelo`. |
+| `GEMINI_API_KEY` | Clave de la API de Gemini, necesaria si vas a usar el Filtro inteligente. [Ajustes del filtro](apps/api/README.md#ejecutar-en-local) |
 | `MODEL_CONTEXT_WINDOW` | Tamaño de la ventana de contexto documentada para el modelo elegido. |
 | `MAX_CONTEXT_TOKENS`, `MAX_OUTPUT_TOKENS` | Presupuestos de entrada y salida. La suma de ambos debe caber en `MODEL_CONTEXT_WINDOW`. |
 | `DAILY_USER_REQUESTS`, `DAILY_GLOBAL_REQUESTS` | Cuotas de generación por usuario y para toda la aplicación. Se reinician a medianoche UTC. |

@@ -30,7 +30,9 @@ Preguntar sobre un vídeo de YouTube a partir de sus subtítulos, poder verlo en
 | Organizar y gestionar conversaciones | [Historial, tags y transcripción](features/history-management.md) |
 | Reutilizar instrucciones personales entre vídeos | [Prompts guardados](features/saved-prompts.md) |
 | Responder con evidencia y referencias | [Chat fundamentado](features/grounded-chat.md) |
+| Activar la recuperación de subtítulos desde el chat | [Recuperación de subtítulos (RAG)](features/transcript-rag.md) |
 | Identificarse y recuperar conversaciones propias | [Cuenta e historial](features/account-history.md) |
+| Eliminar la cuenta de YT Chat | [Eliminar la cuenta](features/account-history.md#eliminar-la-cuenta) |
 | Validar contexto y reservar cuota antes de generar | [Guardrails y cuotas](features/usage-guardrails.md) |
 | Generar con OpenRouter y gestionar créditos agotados | [Proveedor y presupuesto](features/llm-provider.md) |
 | Composición, acciones y estados de la web | [Página de vídeo y chat](pages/video-chat.md) y [diseño](DESIGN.md) |
@@ -47,11 +49,11 @@ Si la fuente no contiene la respuesta o no hay cuota, la app lo explica y no sim
 
 | Tema | Pendiente |
 | --- | --- |
-| Modelo | Modelo inicial de OpenRouter, capacidad, estrategia de contexto y salida máxima |
+| Modelo | Modelo inicial de OpenRouter, capacidad y salida máxima |
 | Constantes de límites | Valores numéricos de contexto generoso y cuotas diarias; ver [guardrails](features/usage-guardrails.md) |
 | AWS | Región, infraestructura como código, adaptador FastAPI/Lambda y empaquetado; CloudFront y API Gateway son propuestas en la [arquitectura](../architecture/archive/aws-lambda-proposal.md) |
 | Base de datos | PostgreSQL implementado en local; alojamiento en AWS pendiente. Ver [modelo relacional y migraciones](../architecture/relational-data.md) |
-| Identidad y datos | Sesión directa implementada. Quedan la retención, el borrado de cuenta y la revisión de datos enviados al proveedor |
+| Identidad y datos | Quedan la política de retención y la revisión de datos enviados al proveedor |
 | Fuente | Español e inglés como valores configurables. Quedan confirmar los límites de extracción y comprobar yt-dlp desde Lambda |
 
 La [secuencia de implementación](ROADMAP.md) debe resolver estas decisiones sin presentar como probada una integración todavía inexistente.

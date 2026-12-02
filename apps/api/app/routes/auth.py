@@ -17,7 +17,8 @@ from sqlalchemy.dialects.postgresql import insert
 from ..config import settings
 from ..db import db_session
 from ..errors import error
-from ..models import Account, LoginAttempt, SessionRecord
+from ..models import Account, Chat, DailyQuota, LoginAttempt, SessionRecord, Turn
+from ..sources import delete_unused_sources, lock_source_references
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 ATTEMPT_COOKIE = "ytchat_google_attempt"
@@ -146,6 +147,25 @@ def login(body: Credential, request: Request, response: Response):
 @router.get("/me", response_model=UserResponse)
 def me(account: CurrentAccount):
     return account
+
+
+@router.delete("/me", status_code=204)
+def delete_account(account: CurrentAccount):
+    with db_session() as db, db.begin():
+        lock_source_references(db)
+        # Other chat mutations can finish before the account deletion cascades.
+        db.execute(select(Chat.id).where(Chat.account_id == account.id).with_for_update()).all()
+        source_ids = db.scalars(
+            select(Chat.source_id).where(Chat.account_id == account.id).union(
+                select(Turn.source_id).join(Chat).where(Chat.account_id == account.id)
+            )
+        ).all()
+        db.execute(delete(Account).where(Account.id == account.id))
+        db.execute(delete(DailyQuota).where(DailyQuota.scope == str(account.id)))
+        delete_unused_sources(db, source_ids)
+    response = Response(status_code=204)
+    response.delete_cookie(SESSION_COOKIE, **cookie_options(SESSION_PATH))
+    return response
 
 
 @router.post("/logout", status_code=204)

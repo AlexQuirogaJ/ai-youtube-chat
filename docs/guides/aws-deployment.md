@@ -449,6 +449,7 @@ cd repo
    ```
 
    - **Modelo y límites.** `MODEL_CONTEXT_WINDOW` debe ser el tamaño de contexto documentado para `OPENROUTER_MODEL`. La suma de `MAX_CONTEXT_TOKENS` y `MAX_OUTPUT_TOKENS` debe caber en esa ventana. Los cuatro límites del ejemplo son los valores predeterminados de la API. Puedes copiar los de `apps/api/.env` si quieres mantener los mismos límites de tokens y las mismas cuotas diarias por usuario y global en EC2. [Configuración de la API](../../apps/api/app/config.py)
+   - **RAG.** Para habilitarlo, añade `GEMINI_API_KEY` a `api.env`. Puedes cambiar `GEMINI_EMBEDDING_MODEL` y ajustar `RAG_CACHE_MAX_BYTES` según la memoria disponible para FastAPI. [Configuración de RAG](../../apps/api/README.md)
    - **Cuentas autorizadas.** Copia `GOOGLE_ALLOWED_EMAILS` de local como un array JSON si quieres autorizar las mismas cuentas en EC2. Autoriza al menos una cuenta mediante un correo Gmail verificado o un identificador `sub` en `GOOGLE_ALLOWED_SUBJECTS`. Si rellenas ambas listas, basta con que la cuenta aparezca en una de ellas.
    - **Base de datos.** En EC2, `DATABASE_URL` apunta a RDS. `YTCHAT_DB_VOLUME` selecciona el volumen de PostgreSQL en `compose.db.yaml` para desarrollo local. [Compose de PostgreSQL local](../../apps/api/compose.db.yaml)
 

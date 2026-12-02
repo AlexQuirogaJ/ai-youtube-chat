@@ -6,10 +6,10 @@ YT Chat usa React, FastAPI y PostgreSQL. Las vistas C4 recorren el sistema desde
 | --- | --- | --- |
 | 1 | [Contexto del sistema](c4/01-system-context.md) | Qué hace YT Chat y cómo participa cada sistema externo. |
 | 2 | [Contenedores](c4/02-containers.md) | Qué se ejecuta en el navegador y en el servidor, y cómo viajan las peticiones en cada entorno. |
-| 3 | [Componentes](c4/03-components.md) | Cómo colaboran React, FastAPI, Google Identity y PostgreSQL para iniciar, recuperar y cerrar una sesión. |
+| 3 | [Componentes](c4/03-components.md) | Cómo colaboran React y FastAPI para gestionar la cuenta, recuperar evidencia y mostrar las respuestas. |
 | 4 | [Flujos de código](c4/04-code-flows.md) | Acciones de React, rutas HTTP, argumentos, respuestas, ramas paralelas y enlaces a las funciones. |
 
-Para seguir una pregunta desde el formulario, abre [Enviar una pregunta](c4/04-code-flows.md#enviar-una-pregunta). Para ejecutar la app o resolver problemas de conexión, consulta el [README](../../README.md#ejecutar-en-local) y la [guía de PostgreSQL](../guides/postgresql-connection.md).
+Sigue los flujos de [enviar una pregunta](c4/04-code-flows.md#enviar-una-pregunta) y [eliminar la cuenta](c4/04-code-flows.md#5-eliminar-la-cuenta). Para ejecutar la app o resolver problemas de conexión, consulta el [README](../../README.md#ejecutar-en-local) y la [guía de PostgreSQL](../guides/postgresql-connection.md).
 
 ## Referencias
 

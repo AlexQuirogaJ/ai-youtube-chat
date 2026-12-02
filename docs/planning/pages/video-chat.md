@@ -23,10 +23,12 @@ En escritorio, historial izquierdo ocultable con títulos de vídeo, tags y filt
 | Gestionar prompts | Acceso permanente junto al campo; buscar por título, crear, editar y eliminar; «Guardar como prompt» en mensajes propios y borrador pide un título antes de guardar |
 | Gestionar historial | Ocultar/abrir sidebar, asignar tags y filtrar; menú por chat para obtener transcripción o eliminar esa conversación |
 | Limpiar historial | Confirmar y borrar solo los mensajes del chat abierto, conservando vídeo, tags y rango; sin afectar otros chats ni reiniciar cuota |
+| Ajustar las fuentes de la respuesta | «Búsqueda web» y «Filtro inteligente» aparecen junto al campo de pregunta en escritorio cuando el chat supera los 530 px de ancho. En móvil y en chats más estrechos, «Opciones de fuentes» abre un panel flotante hacia arriba con ambos interruptores. El filtro empieza desactivado y, al activarlo, aplica [recuperación de subtítulos](../features/transcript-rag.md) incluso si el rango cabe completo |
 | Enviar | Mostrar pregunta y rango efectivo; pedir respuesta con [guardrails](../features/usage-guardrails.md) |
 | Abrir cita | Saltar a su tiempo en el reproductor; ofrecer enlace a YouTube |
 | Abrir chat guardado | Restaurar vídeo, mensajes y rango de esa conversación |
 | Cerrar sesión | Limpiar contenido de la cuenta en la interfaz; conservarlo en su cuenta |
+| Eliminar cuenta | Desde el perfil, pedir confirmación y volver a la pantalla de acceso tras el borrado. [Datos que se eliminan](../features/account-history.md#eliminar-la-cuenta) |
 
 La integración propuesta usa la [YouTube IFrame Player API](https://developers.google.com/youtube/iframe_api_reference) para reproducir y saltar a referencias. El selector no sigue automáticamente el cabezal de reproducción. Mientras se genera, se propone bloquear cambios de rango y envíos adicionales; cambiar de chat permite consultar otro historial, sin trasladar allí el resultado pendiente.
 
@@ -44,7 +46,7 @@ La integración propuesta usa la [YouTube IFrame Player API](https://developers.
 | Vídeo no reproducible | Aviso y enlace a YouTube; el fallo de embed no implica por sí mismo fallo de subtítulos |
 | Listo / rango vacío o inválido | Selector y pregunta disponibles solo con contexto válido; explicar bordes sin segmentos |
 | Respondiendo / respuesta lista | Espera y rango efectivo, o respuesta con citas; rangos anteriores identificables |
-| Contexto demasiado grande | Pedir reducir rango o iniciar contexto nuevo; conservar pregunta |
+| Contexto demasiado grande | Conservar la pregunta y pedir reducir el rango o iniciar un contexto nuevo. Si el filtro inteligente está desactivado, ofrecer activarlo para el próximo envío |
 | Cuota diaria agotada | Motivo y próximo reinicio; permitir ver vídeo e historial |
 | Error de respuesta o guardado | Mostrar estado real, conservar pregunta y evitar reenvío automático de una generación ya iniciada |
 

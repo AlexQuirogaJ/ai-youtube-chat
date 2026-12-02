@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from app import generation, main, transcripts
+from app import generation, main, rag, transcripts
 from app.citation_excerpts import citation_excerpt
 from app.config import Settings, settings
 from app.db import engine
@@ -102,6 +102,18 @@ def test_model_citations_must_match_evidence():
         verified_citations(ModelReply(answer="Respuesta [2]", citations=[2], insufficient_evidence=False), SOURCE["segments"][:1])
 
 
+def test_rag_query_rewrite_falls_back_to_the_original_input(monkeypatch):
+    monkeypatch.setattr(generation, "settings", lambda: Settings(_env_file=None))
+
+    async def invalid_completion(*_):
+        return {"content": '{"query": "  "}'}
+
+    monkeypatch.setattr(generation, "request_completion", invalid_completion)
+    assert generation.rewrite_rag_query(
+        "test-key", "Pregunta original", "Instrucciones guardadas", language="es", history=[],
+    ) == "Pregunta original\nInstrucciones guardadas"
+
+
 @pytest.mark.parametrize(("answer", "citations"), [
     ("Respuesta", [1]),
     ("Respuesta [1]", [1, 2]),
@@ -119,6 +131,13 @@ def test_model_citations_must_use_the_inline_format(answer, citations):
 def test_model_citations_accept_grouped_and_repeated_ids():
     reply = ModelReply(answer="Respuesta [1, 2]. Otra afirmación [1].", citations=[1, 2], insufficient_evidence=False)
     assert verified_citations(reply, SOURCE["segments"]) == SOURCE["segments"][:2]
+
+
+def test_prior_answer_removes_saved_references_and_preserves_equations():
+    answer = "Primera afirmación [1, 2]. Fórmula $x[1]$ [1]. Otro texto [99]."
+    assert generation.answer_without_citations(answer, SOURCE["segments"][:2]) == (
+        "Primera afirmación. Fórmula $x[1]$. Otro texto [99]."
+    )
 
 
 def test_latex_brackets_are_preserved_and_do_not_count_as_citations():
@@ -140,6 +159,18 @@ $$"""
 def test_model_citations_accept_insufficient_evidence_without_citations():
     reply = ModelReply(answer="El tramo no menciona ese tema.", citations=[], insufficient_evidence=True)
     assert verified_citations(reply, SOURCE["segments"]) == []
+
+
+def test_partial_video_answer_keeps_citations_separate_from_general_context():
+    answer = (
+        "La agrupación por continente es una clasificación propia.\n\n"
+        "**Europa.** Recomiendan una novela de una autora francesa [1]."
+    )
+    content = ModelReply(answer=answer, citations=[1], insufficient_evidence=True).model_dump_json()
+    reply = generation.parse_video_reply({"content": content}, SOURCE["segments"][:1])
+    assert reply.answer == answer
+    assert reply.insufficient_evidence
+    assert reply.citations == [1]
 
 
 @pytest.mark.parametrize("channel_available", [True, False])
@@ -245,7 +276,8 @@ def test_generation_instructions_respect_the_selected_knowledge_mode():
     assert "evidence" not in web_payload
     assert web_payload["video_excerpt"] == evidence[0]["text"]
     assert json.loads(video_only[1]["content"])["video_metadata"] == metadata
-    assert "exclusivamente los segmentos de evidencia" in video_only[0]["content"]
+    assert "Atribuye al vídeo únicamente afirmaciones sustentadas" in video_only[0]["content"]
+    assert "empieza answer con un aviso breve" in video_only[0]["content"]
     assert "Usa el historial solo para interpretar seguimientos" in video_only[0]["content"]
     assert "contexto externo verificable" in external[0]["content"]
     assert "answer en Markdown" in video_only[0]["content"]
@@ -256,6 +288,7 @@ def test_generation_instructions_respect_the_selected_knowledge_mode():
     assert r"\\" + "\n" in latex
     assert latex.endswith("\n" + r"\end{aligned}" + "\n$$")
     for messages in (video_only, external):
+        assert generation.FOLLOW_UP_SCOPE in messages[0]["content"]
         assert "en LaTeX entre delimitadores $, por ejemplo $S_n$" in messages[0]["content"]
         assert "entre delimitadores $$, cada uno en su propia línea" in messages[0]["content"]
         assert "igualdades, sustituciones y transformaciones necesarias hasta llegar al resultado" in messages[0]["content"]
@@ -370,8 +403,27 @@ def test_video_reply_recovers_format_and_invalid_citations(monkeypatch, first_re
     )
 
     assert len(requests) == (1 if first_reply == "fenced_json" else 2)
+    if first_reply == "wrong_ids":
+        assert "entre ellos 99" in requests[1]["messages"][0]["content"]
     assert result.video == expected
     assert verified_citations(result.video, SOURCE["segments"]) == SOURCE["segments"][:2]
+
+
+def test_video_reply_rejects_an_invalid_citation_after_retry(monkeypatch, caplog):
+    calls = []
+
+    async def complete(_client, _key, _timeout, payload):
+        calls.append(payload)
+        return {"content": ModelReply(
+            answer="Respuesta [99]", citations=[99], insufficient_evidence=False,
+        ).model_dump_json()}
+
+    monkeypatch.setattr(generation, "request_completion", complete)
+    with pytest.raises(ModelFailure, match="invalid_model_citations"):
+        generation.generate([{"role": "system", "content": "Usa solo el vídeo"}], "test-key",
+                            evidence=SOURCE["segments"][:1])
+    assert len(calls) == 2
+    assert "Video citations failed validation after retry" in caplog.text
 
 
 def test_web_failure_preserves_the_video_answer(monkeypatch):
@@ -493,6 +545,59 @@ def test_google_login_allowlist(monkeypatch, claims, allowed_subjects, expected)
         db_session.assert_not_called()
 
 
+def test_delete_account_removes_all_personal_data_and_sessions(postgres, monkeypatch):
+    monkeypatch.setattr(chats, "load_transcript", lambda _: SOURCE)
+    monkeypatch.setattr(turns, "generate", lambda *_args, **_kwargs: GeneratedTurn(
+        ModelReply(answer="Respuesta [1]", citations=[1], insufficient_evidence=False),
+    ))
+    owner = login_client(monkeypatch, "owner")
+    other_session = login_client(monkeypatch, "owner")
+    other_user = login_client(monkeypatch, "other")
+    owner_id = owner.get("/api/auth/me").json()["id"]
+    assert other_session.get("/api/auth/me").json()["id"] == owner_id
+
+    def populate(client):
+        response = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"})
+        assert response.status_code == 201
+        chat = response.json()
+        path = f"/api/chats/{chat['id']}"
+        assert client.put(f"{path}/tags", json={"tags": ["Ciencia"]}).status_code == 200
+        assert client.post("/api/prompts", json={"title": "Resumen", "instructions": "Resume"}).status_code == 201
+        assert client.post(f"{path}/turns", json={
+            "operation_id": str(uuid4()), "question": "Pregunta", "context_version": chat["context_version"],
+        }).status_code == 201
+        return path
+
+    populate(owner)
+    other_chat = populate(other_user)
+    assert TestClient(app, headers={"Origin": ORIGIN}).delete("/api/auth/me").status_code == 401
+    assert owner.delete("/api/auth/me", headers={"Origin": "http://wrong.example"}).status_code == 403
+    assert owner.get("/api/usage").json()["user_used"] == 1
+    assert owner.delete("/api/auth/me").status_code == 204
+    assert owner.cookies.get(auth.SESSION_COOKIE) is None
+    assert other_session.get("/api/auth/me").status_code == 401
+    assert other_user.get(other_chat).status_code == 200
+    assert len(other_user.get(f"{other_chat}/turns").json()["items"]) == 1
+    assert other_user.get("/api/usage").json()["global_used"] == 2
+
+    with engine().connect() as db:
+        for table in ("accounts", "sessions", "chats", "turns", "tags", "chat_tags", "saved_prompts", "operations", "sources"):
+            assert db.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 1, table
+        assert db.execute(text("SELECT count(*) FROM daily_quotas WHERE scope = :scope"),
+                          {"scope": owner_id}).scalar_one() == 0
+
+    recreated = login_client(monkeypatch, "owner")
+    assert recreated.get("/api/auth/me").json()["id"] != owner_id
+    assert recreated.get("/api/chats").json()["items"] == []
+    assert recreated.get("/api/prompts").json()["items"] == []
+    assert recreated.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"}).status_code == 201
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        deletions = [pool.submit(client.delete, "/api/auth/me") for client in (other_user, recreated)]
+        assert [deletion.result().status_code for deletion in deletions] == [204, 204]
+    with engine().connect() as db:
+        assert db.execute(text("SELECT count(*) FROM sources")).scalar_one() == 0
+
+
 def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     monkeypatch.setattr(chats, "load_transcript", lambda _: SOURCE)
     first = login_client(monkeypatch, "first-" + uuid4().hex)
@@ -593,6 +698,118 @@ def test_persisted_flow_and_concurrent_quota(postgres, monkeypatch):
     old_session = first.cookies.get(auth.SESSION_COOKIE)
     assert first.post("/api/auth/logout").status_code == 204
     assert first.get("/api/auth/me", headers={"Cookie": f"{auth.SESSION_COOKIE}={old_session}"}).status_code == 401
+
+
+def test_turn_rag_is_opt_in_and_citations_use_only_selected_subtitles(postgres, monkeypatch):
+    segments = [
+        {**SOURCE["segments"][0], "text": "Moby Dick trata de una persecución obsesiva."},
+        {**SOURCE["segments"][1], "text": "También hablamos de Hojas de hierba."},
+        {**SOURCE["segments"][2], "text": "Otro libro es Las uvas de la ira."},
+    ]
+    monkeypatch.setattr(chats, "load_transcript", lambda _: {**SOURCE, "segments": segments})
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    settings.cache_clear()
+    monkeypatch.setattr(rag, "transcripts", rag.TranscriptCache())
+    calls = []
+    rewrites = []
+    histories = []
+    query = "Moby Dick comentarios"
+
+    async def fake_completion(_client, _key, _timeout, payload):
+        assert payload["response_format"]["json_schema"]["name"] == "rag_query"
+        rewrites.append(json.loads(payload["messages"][1]["content"]))
+        return {"content": json.dumps({"query": query})}
+
+    async def fake_embeddings(_config, texts, *, document, deadline):
+        calls.append((document, texts))
+        return [[1.0] + [0.0] * (rag.DIMENSIONS - 1) for _ in texts]
+
+    def fake_generator(messages, _key, *, evidence, web_messages):
+        assert evidence == segments[:1]
+        payload = json.loads(messages[1]["content"])
+        assert payload["evidence"] == [{"id": 1, "text": segments[0]["text"]}]
+        histories.append(payload["history"])
+        assert web_messages is None
+        answer = "Trata de una persecución obsesiva [1]" if payload["history"] else "**Moby Dick** [1]"
+        return GeneratedTurn(ModelReply(answer=answer, citations=[1], insufficient_evidence=False))
+
+    monkeypatch.setattr(generation, "request_completion", fake_completion)
+    monkeypatch.setattr(rag, "fetch_embeddings", fake_embeddings)
+    monkeypatch.setattr(turns, "generate", fake_generator)
+    client = login_client(monkeypatch, "rag-owner")
+    chat = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"}).json()
+    path = f"/api/chats/{chat['id']}"
+    selected = client.patch(f"{path}/range", json={"start": 0, "end": 5}).json()
+    body = {"context_version": selected["context_version"], "question": "¿Qué obras norteamericanas se mencionan?"}
+    direct = client.post(f"{path}/turns", json={**body, "operation_id": str(uuid4())})
+    assert direct.status_code == 201
+    assert direct.json()["status"] == "completed"
+    assert direct.json()["rag_search"] is None
+    assert not rewrites
+    assert not calls
+
+    enabled = {**body, "operation_id": str(uuid4()), "use_rag": True, "question": "¿Qué comentan sobre esas obras?"}
+    result = client.post(f"{path}/turns", json=enabled)
+    assert result.status_code == 201
+    reply = result.json()
+    assert reply["status"] == "completed", reply
+    assert reply["citations"] == [{**segments[0], "excerpt": segments[0]["text"]}]
+    prior = [{"question": body["question"], "prompt": None, "answer": "**Moby Dick**"}]
+    assert histories == [[], prior]
+    assert reply["rag_search"] == {"query": query, "segments": segments[:1]}
+    listed = client.get(f"{path}/turns").json()["items"]
+    assert next(item["rag_search"] for item in listed if item["id"] == reply["id"]) == reply["rag_search"]
+    assert calls == [
+        (True, [" ".join(segment["text"] for segment in segments)]),
+        (True, [segments[0]["text"]]),
+        (False, [query]),
+    ]
+    assert client.post(f"{path}/turns", json=enabled).json() == reply
+    assert client.post(f"{path}/turns", json={**enabled, "use_rag": False}).status_code == 409
+    assert len(calls) == 3
+    assert rewrites == [{
+        "question": enabled["question"], "saved_instructions": None, "language": SOURCE["language"], "history": prior,
+    }]
+
+
+def test_rag_turn_fits_a_range_that_exceeds_the_direct_context_budget(postgres, monkeypatch):
+    segments = [
+        {"id": 1, "start": 0, "end": 30, "text": "Material de introducción. " * 2_000},
+        {"id": 2, "start": 30, "end": 60, "text": "MatX diseña aceleradores."},
+    ]
+    monkeypatch.setattr(chats, "load_transcript", lambda _: {**SOURCE, "duration": 60, "segments": segments})
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("MAX_CONTEXT_TOKENS", "8000")
+    settings.cache_clear()
+    monkeypatch.setattr(rag, "transcripts", rag.TranscriptCache())
+
+    async def fake_embeddings(_config, texts, *, document, deadline):
+        return [[1.0] + [0.0] * (rag.DIMENSIONS - 1) for _ in texts]
+
+    async def fake_completion(*_):
+        return {"content": '{"query": "MatX aceleradores"}'}
+
+    def fake_generator(messages, _key, *, evidence, web_messages):
+        assert evidence == segments[1:]
+        assert generation.input_token_bound(messages) <= 8000
+        return GeneratedTurn(ModelReply(answer="Diseña aceleradores [2]", citations=[2], insufficient_evidence=False))
+
+    monkeypatch.setattr(generation, "request_completion", fake_completion)
+    monkeypatch.setattr(rag, "fetch_embeddings", fake_embeddings)
+    monkeypatch.setattr(turns, "generate", fake_generator)
+    client = login_client(monkeypatch, "rag-large-range-owner")
+    chat = client.post("/api/chats", json={"url": f"https://youtu.be/{VIDEO}"}).json()
+    path = f"/api/chats/{chat['id']}/turns"
+    body = {"context_version": chat["context_version"], "question": "¿Qué diseña MatX?"}
+
+    direct = client.post(path, json={**body, "operation_id": str(uuid4())})
+    assert direct.status_code == 422
+    assert direct.json()["detail"]["code"] == "context_too_large"
+    retrieved = client.post(path, json={**body, "operation_id": str(uuid4()), "use_rag": True})
+    assert retrieved.status_code == 201
+    assert retrieved.json()["status"] == "completed"
+    assert [citation["id"] for citation in retrieved.json()["citations"]] == [2]
+    assert retrieved.json()["rag_search"] == {"query": "MatX aceleradores", "segments": segments[1:]}
 
 
 def test_deleting_one_turn_preserves_the_other_turn_and_the_saved_prompt(postgres, monkeypatch):
@@ -752,3 +969,21 @@ def test_switching_subtitles_preserves_range_and_previous_turn_source(postgres, 
     monkeypatch.setattr(chats, "load_transcript", unavailable)
     assert client.post(refresh_path).status_code == 422
     assert client.get(f"{path}/transcript").json()["segments"] == updated_segments
+
+    assert client.delete(f"{path}/turns/{history[1]['id']}").status_code == 204
+    with engine().connect() as db:
+        assert set(db.execute(text("SELECT version FROM sources")).scalars()) == {"b" * 64, "c" * 64}
+
+    assert client.delete(f"{path}/turns").status_code == 204
+    with engine().connect() as db:
+        assert db.execute(text("SELECT version FROM sources")).scalar_one() == "c" * 64
+
+    alternate.update(version="d" * 64)
+    monkeypatch.setattr(chats, "load_transcript", load)
+    assert client.post(refresh_path).status_code == 200
+    with engine().connect() as db:
+        assert db.execute(text("SELECT version FROM sources")).scalar_one() == "d" * 64
+
+    assert client.delete(path).status_code == 204
+    with engine().connect() as db:
+        assert db.execute(text("SELECT count(*) FROM sources")).scalar_one() == 0

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, BadgeCheck, BookmarkPlus, Clapperboard, ChevronDown, ExternalLink, FileDown, FolderPen, Globe, ListFilter, MoreVertical, Trash2, X } from 'lucide-react';
+import { ArrowUp, BadgeCheck, BookmarkPlus, Clapperboard, ChevronDown, ExternalLink, FileDown, FolderPen, Globe, ListFilter, MoreVertical, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import Markdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
@@ -22,6 +22,7 @@ const answerMarkdown = {
 const CitationContext = createContext(null);
 const answerComponents = { table: AnswerTable, 'video-citation': AnswerCitation };
 const chatMenu = Symbol('chat actions');
+const sourceMenu = Symbol('source options');
 
 function AnswerTable({ children }) {
   return <div className="answer-table-scroll" role="region" aria-label="Tabla de la respuesta" tabIndex={0}>
@@ -44,6 +45,25 @@ function resizeQuestion(textarea) {
   textarea.scrollTop = scrollTop;
 }
 
+function RagSearch({ search, onSeek }) {
+  const { query, segments } = search;
+  return <div className="rag-search">
+    <strong>Consulta del filtro inteligente</strong>
+    <p>{query}</p>
+    <details>
+      <summary>Fragmentos seleccionados ({segments.length})</summary>
+      {segments.length > 0 ? <ul>
+        {segments.map(({ id, start, end, text }) => <li key={id}>
+          <button type="button" className="secondary" onClick={() => onSeek(start)}>
+            {formatDuration(start)}–{formatDuration(end)}
+          </button>
+          <span>{text}</span>
+        </li>)}
+      </ul> : <p className="muted">Sin fragmentos seleccionados.</p>}
+    </details>
+  </div>;
+}
+
 function Answer({ turn, videoId, onSeek }) {
   if (turn.status !== 'completed') {
     return <div className="pending-message"><span className="ai-avatar">IA</span>
@@ -57,7 +77,9 @@ function Answer({ turn, videoId, onSeek }) {
     <div className="assistant-heading"><span className="ai-avatar">IA</span><strong>YT Chat</strong>
       <span className="response-range"><BadgeCheck size={13} /><span className="desktop-label">Tramo </span>{formatDuration(start)}–{formatDuration(end)}</span></div>
     <div className="answer-card">
-      {turn.insufficient_evidence && <p className="muted">Evidencia insuficiente en este tramo</p>}
+      {turn.insufficient_evidence && <p className="answer-evidence-notice">
+        {turn.citations?.length ? 'Evidencia parcial en este tramo' : 'Evidencia insuficiente en este tramo'}
+      </p>}
       {!turn.answer && !turn.insufficient_evidence && <p className="muted">No se pudo verificar la respuesta del vídeo.</p>}
       {turn.answer && <div className="answer-text">
         <CitationContext value={{ videoId, onSeek }}>
@@ -89,7 +111,10 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
   const [selected, setSelected] = useState(null);
   const [preview, setPreview] = useState(false);
   const previewId = useId();
+  const sourceOptionsId = useId();
   const [allowExternalKnowledge, setAllowExternalKnowledge] = useState(false);
+  const [useRag, setUseRag] = useState(false);
+  const [oversizedContextVersion, setOversizedContextVersion] = useState(null);
   const [openMenu, setOpenMenu] = useState(null);
   const [submittedTurn, setSubmittedTurn] = useState(null);
   const question = useRef(null);
@@ -139,6 +164,9 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
   const canSend = !blocked && Boolean(draft.trim() || chosen) && draft.trim().length <= maxLength;
   const empty = !loading && !turnsError && !visibleTurns.length;
   const chatActionsDisabled = !chat || !turns.length || busy || pending;
+  const sourceOptionsDisabled = !chat || busy || pending;
+  const sourceOptionsOpen = openMenu === sourceMenu;
+  const suggestRag = !useRag && !rangeStatus && oversizedContextVersion === chat?.contextVersion;
   const rangeNotice = rangeStatus && <p className="range-status muted" role="status">{rangeStatus}</p>;
 
   function selectPrompt(id) {
@@ -161,8 +189,10 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
   async function submit(event) {
     event.preventDefault();
     if (!canSend) return;
+    setOpenMenu(null);
+    setOversizedContextVersion(null);
     const text = draft.trim();
-    const signature = JSON.stringify([chat.contextVersion, chosen?.id, text, allowExternalKnowledge]);
+    const signature = JSON.stringify([chat.contextVersion, chosen?.id, text, allowExternalKnowledge, useRag]);
     if (operation.current?.signature !== signature) {
       operation.current = { signature, id: crypto.randomUUID() };
     }
@@ -175,11 +205,15 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
       status: 'pending',
       created_at: new Date().toISOString(),
     });
-    const sent = await onSend(text, chosen, operationId, allowExternalKnowledge);
+    const sent = await onSend(text, chosen, operationId, allowExternalKnowledge, useRag);
     setSubmittedTurn(null);
+    if (sent === 'context_too_large') {
+      setOversizedContextVersion(chat.contextVersion);
+      return;
+    }
     if (sent) {
       operation.current = null;
-      setDraft('');
+      if (sent !== 'retry') setDraft('');
     }
   }
 
@@ -218,6 +252,7 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
           </div>
           <div className="question-bubble">{turn.prompt && <details className="message-prompt"><summary>{turn.prompt.title}</summary><p>{turn.prompt.instructions}</p></details>}
             {turn.question || <span className="muted">Usar instrucciones del prompt</span>}</div>
+          {turn.rag_search && <RagSearch search={turn.rag_search} onSeek={onSeek} />}
         </div>
         <Answer turn={turn} videoId={chat?.videoId} onSeek={onSeek} />
       </div>)}
@@ -233,13 +268,31 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
             <span className="composer-compact-label">Prompts</span>
             <ChevronDown className="desktop-label" size={13} aria-hidden="true" />
           </button>
-          <button className="secondary switch-button" type="button" role="switch" aria-checked={allowExternalKnowledge}
-            aria-label="Expandir fuente" title="Buscar fuentes web para ampliar la información del vídeo"
-            disabled={!chat || busy || pending} onClick={() => setAllowExternalKnowledge(value => !value)}>
-            <Globe size={18} aria-hidden="true" />
-            <span className="desktop-label">Expandir fuente</span>
-            <span className="composer-compact-label">Expandir</span>
-          </button>
+          <div className="source-options" ref={sourceOptionsOpen ? menuActions : null}
+            onKeyDown={sourceOptionsOpen ? dismissMenuOnEscape : undefined}>
+            <button className="secondary source-options-button" type="button" aria-label="Opciones de fuentes"
+              aria-expanded={sourceOptionsOpen} aria-controls={sourceOptionsId} title="Opciones de fuentes"
+              data-active={allowExternalKnowledge || useRag} disabled={sourceOptionsDisabled}
+              onClick={() => setOpenMenu(current => current === sourceMenu ? null : sourceMenu)}>
+              <SlidersHorizontal size={18} aria-hidden="true" />
+            </button>
+            <div className="source-options-panel" id={sourceOptionsId} role="group" aria-label="Fuentes de la respuesta">
+              <button className="secondary switch-button" type="button" role="switch" aria-checked={allowExternalKnowledge}
+                aria-label="Búsqueda web" title="Buscar en internet con cada pregunta"
+                disabled={sourceOptionsDisabled} onClick={() => setAllowExternalKnowledge(value => !value)}>
+                <Globe size={16} aria-hidden="true" />
+                <span>Búsqueda web</span>
+                <span className="source-option-indicator" aria-hidden="true" />
+              </button>
+              <button className="secondary switch-button" type="button" role="switch" aria-checked={useRag}
+                aria-label="Filtro inteligente" title="Seleccionar los subtítulos más relevantes del tramo para cada pregunta"
+                disabled={sourceOptionsDisabled} onClick={() => setUseRag(value => !value)}>
+                <Sparkles size={16} aria-hidden="true" />
+                <span>Filtro inteligente</span>
+                <span className="source-option-indicator" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
           <div className="chat-actions" ref={openMenu === chatMenu ? menuActions : null}
             onKeyDown={openMenu === chatMenu ? dismissMenuOnEscape : undefined}>
             <button className="secondary chat-options-button" type="button" aria-label="Opciones del chat"
@@ -287,6 +340,14 @@ export default function ChatPanel({ chat, selectedRange, wordCount, turns, turns
         </div>
         <p id={previewId} hidden={!preview}>{chosen.instructions}</p>
       </div>}
+      {suggestRag && <p className="field-error" role="alert">
+        El contexto de la pregunta supera el límite. El filtro inteligente usa solo los subtítulos más relevantes del tramo.{' '}
+        <button className="text-button" type="button" disabled={sourceOptionsDisabled} onClick={() => {
+          setUseRag(true);
+          setOversizedContextVersion(null);
+          question.current?.focus();
+        }}>Activar filtro inteligente</button>
+      </p>}
       {draft.trim().length > maxLength && <p className="field-error" role="alert">Reduce el texto a {maxLength} caracteres.</p>}
       <form className="question-form" onSubmit={submit}>
         <label className="sr-only" htmlFor="question">Pregunta sobre el tramo seleccionado</label>

@@ -15,14 +15,10 @@ Referencia de la ejecución de YT Chat, desde los componentes de React y las rut
    - [Turnos y respuestas](#turnos-y-respuestas)
    - [Etiquetas, prompts y paginación](#etiquetas-prompts-y-paginación)
 3. [Flujos de ejecución](#flujos-de-ejecución)
-   1. [Sesión](#sesión)
-   2. [Abrir el workspace o cambiar de chat](#abrir-el-workspace-o-cambiar-de-chat)
-   3. [Crear un chat](#crear-un-chat)
-   4. [Cambiar pista, actualizar o leer la transcripción](#cambiar-pista-actualizar-o-leer-la-transcripción)
-   5. [Guardar el rango](#guardar-el-rango)
-   6. [Enviar una pregunta](#enviar-una-pregunta)
-   7. [Recuperar un turno](#recuperar-un-turno)
-   8. [Gestionar el historial y los prompts](#gestionar-el-historial-y-los-prompts)
+   - **Acceder y gestionar la cuenta** · [Sesión](#sesión) · [Eliminar la cuenta](#5-eliminar-la-cuenta)
+   - **Abrir un vídeo y preparar el chat** · [Abrir el espacio de trabajo o cambiar de chat](#abrir-el-workspace-o-cambiar-de-chat) · [Crear un chat desde un enlace de YouTube](#crear-un-chat) · [Gestionar los subtítulos](#cambiar-pista-actualizar-o-leer-la-transcripción) · [Guardar el rango](#guardar-el-rango)
+   - **Preguntar y revisar la respuesta** · [Enviar una pregunta](#enviar-una-pregunta) · [Recuperar un turno](#recuperar-un-turno)
+   - **Gestionar y exportar conversaciones** · [Gestionar el historial, las etiquetas y los prompts](#gestionar-el-historial-y-los-prompts) · [Exportar el chat a Markdown](#exportar-el-chat-a-markdown)
 4. [Referencia de endpoints](#referencia-de-endpoints)
    - [Rutas utilizadas por React](#rutas-utilizadas-por-react)
    - [Rutas sin llamada desde React](#rutas-sin-llamada-desde-react)
@@ -33,7 +29,10 @@ Referencia de la ejecución de YT Chat, desde los componentes de React y las rut
 
 ### Canal HTTP
 
-**Web** · [Workspace.jsx:69](../../../apps/web/src/components/Workspace.jsx#L69) · [api.js:45](../../../apps/web/src/lib/api.js#L45)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:84](../../../apps/web/src/components/Workspace.jsx#L84)\
+`apps/web/src/lib/`\
+[api.js:48](../../../apps/web/src/lib/api.js#L48)
 
 ```typescript
 type RequestOptions = {
@@ -50,7 +49,8 @@ request<T>(path: string, options?: RequestOptions): Promise<T | null>
 
 **Proxy HTTP.** Caddy conserva método, ruta y query al reenviar a `api:8000`. En desarrollo, Vite dirige `/api` a `127.0.0.1:8001`. [routes.caddy:8](../../../apps/web/routes.caddy#L8) · [vite.config.js:4](../../../apps/web/vite.config.js#L4)
 
-**API** · [main.py:23](../../../apps/api/app/main.py#L23) · [main.py:73](../../../apps/api/app/main.py#L73) · [main.py:82](../../../apps/api/app/main.py#L82)
+**API** · `apps/api/app/`\
+[main.py:23](../../../apps/api/app/main.py#L23) · [main.py:73](../../../apps/api/app/main.py#L73) · [main.py:82](../../../apps/api/app/main.py#L82)
 
 ```python
 async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None
@@ -69,7 +69,8 @@ service_error(request: Request, exc: Exception) -> JSONResponse
 
 ### Autenticación y autorización
 
-**API → PostgreSQL** · [auth.py:29](../../../apps/api/app/routes/auth.py#L29) · [auth.py:33](../../../apps/api/app/routes/auth.py#L33)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[auth.py:30](../../../apps/api/app/routes/auth.py#L30) · [auth.py:34](../../../apps/api/app/routes/auth.py#L34)
 
 ```python
 digest(value: str) -> str
@@ -80,7 +81,10 @@ require_account(request: Request) -> Account
 
 ### Persistencia y transacciones
 
-**API → PostgreSQL** · [db.py:16](../../../apps/api/app/db.py#L16) · [db.py:32](../../../apps/api/app/db.py#L32) · [compose.yaml:14](../../../compose.yaml#L14)
+**API → PostgreSQL** · `apps/api/app/`\
+[db.py:16](../../../apps/api/app/db.py#L16) · [db.py:32](../../../apps/api/app/db.py#L32)\
+Raíz del repositorio\
+[compose.yaml:14](../../../compose.yaml#L14)
 
 ```python
 engine() -> Engine
@@ -89,7 +93,8 @@ db_session() -> Session
 
 SQLAlchemy usa psycopg. Los bloques `db.begin()` confirman al salir correctamente y revierten si hay excepción. En EC2, Compose carga `DATABASE_URL` y `OPENROUTER_API_KEY` desde `/etc/yt-chat/api.env` en el entorno de FastAPI.
 
-**API · Acceso al chat y control de generación** · [chats.py:66](../../../apps/api/app/routes/chats.py#L66) · [chats.py:81](../../../apps/api/app/routes/chats.py#L81) · [chats.py:87](../../../apps/api/app/routes/chats.py#L87)
+**API · Acceso al chat y control de generación** · `apps/api/app/routes/`\
+[chats.py:67](../../../apps/api/app/routes/chats.py#L67) · [chats.py:82](../../../apps/api/app/routes/chats.py#L82) · [chats.py:88](../../../apps/api/app/routes/chats.py#L88)
 
 ```python
 owned_chat(db: Session, account_id: UUID, chat_id: UUID, *, lock: bool = False) -> Row[Chat, Source]
@@ -101,7 +106,10 @@ ensure_idle(db: Session, chat_id: UUID) -> None
 
 ### Paginación y mutaciones
 
-**Web** · [api.js:66](../../../apps/web/src/lib/api.js#L66) · [Workspace.jsx:183](../../../apps/web/src/components/Workspace.jsx#L183)
+**Web** · `apps/web/src/lib/`\
+[api.js:69](../../../apps/web/src/lib/api.js#L69)\
+`apps/web/src/components/`\
+[Workspace.jsx:198](../../../apps/web/src/components/Workspace.jsx#L198)
 
 ```typescript
 list<T>(api: Function, path: string, signal: AbortSignal): Promise<T[]>
@@ -110,7 +118,8 @@ run(action: string, task: () => Promise<void>, report?: (message: string) => voi
 
 `list` pide páginas de 100 elementos en serie con el mismo `signal` hasta que `next_offset` es `null`. `run` ejecuta una mutación de Workspace a la vez. Si ya hay una en curso devuelve `false`. Durante la ejecución actualiza `busy`, comunica los errores y libera el estado al terminar. Ante `generation_pending`, solicita una recarga de los turnos.
 
-**API** · [chats.py:133](../../../apps/api/app/routes/chats.py#L133)
+**API** · `apps/api/app/routes/`\
+[chats.py:134](../../../apps/api/app/routes/chats.py#L134)
 
 ```python
 page(items: list[T], limit: int, offset: int) -> Page[T]
@@ -124,7 +133,8 @@ Las definiciones TypeScript representan los datos que pasan por el código. En J
 
 ### Usuarios y sesión
 
-**API** · [auth.py:51](../../../apps/api/app/routes/auth.py#L51) · [auth.py:57](../../../apps/api/app/routes/auth.py#L57) · [auth.py:78](../../../apps/api/app/routes/auth.py#L78)
+**API** · `apps/api/app/routes/`\
+[auth.py:52](../../../apps/api/app/routes/auth.py#L52) · [auth.py:58](../../../apps/api/app/routes/auth.py#L58) · [auth.py:78](../../../apps/api/app/routes/auth.py#L78)
 
 ```typescript
 type UUID = string;
@@ -140,7 +150,10 @@ type GoogleChallenge = { nonce: string; client_id: string };
 
 ### Chats y transcripciones
 
-**API** · [chats.py:106](../../../apps/api/app/routes/chats.py#L106) · [chats.py:178](../../../apps/api/app/routes/chats.py#L178) · [chats.py:295](../../../apps/api/app/routes/chats.py#L295) · [transcripts.py:108](../../../apps/api/app/transcripts.py#L108) · [transcripts.py:115](../../../apps/api/app/transcripts.py#L115)
+**API** · `apps/api/app/routes/`\
+[chats.py:107](../../../apps/api/app/routes/chats.py#L107) · [chats.py:179](../../../apps/api/app/routes/chats.py#L179) · [chats.py:299](../../../apps/api/app/routes/chats.py#L299)\
+`apps/api/app/`\
+[transcripts.py:108](../../../apps/api/app/transcripts.py#L108) · [transcripts.py:115](../../../apps/api/app/transcripts.py#L115)
 
 ```typescript
 type Kind = "manual" | "automatic";
@@ -206,7 +219,8 @@ interface TracksWithMetadata extends VideoMetadata {
 | `context_version` | Versión del contexto del chat. Cambia al modificar rango o fuente y al vaciar los turnos. |
 | `subtitle_tracks` | Catálogo opcional. Si falta, el selector lo solicita al activar el chat. |
 
-**Web** · [api.js:77](../../../apps/web/src/lib/api.js#L77)
+**Web** · `apps/web/src/lib/`\
+[api.js:80](../../../apps/web/src/lib/api.js#L80)
 
 ```typescript
 interface ChatView {
@@ -231,7 +245,8 @@ interface ChatView {
 
 ### Turnos y respuestas
 
-**API** · [turns.py:23](../../../apps/api/app/routes/turns.py#L23) · [turns.py:56](../../../apps/api/app/routes/turns.py#L56)
+**API** · `apps/api/app/routes/`\
+[turns.py:29](../../../apps/api/app/routes/turns.py#L29) · [turns.py:90](../../../apps/api/app/routes/turns.py#L90)
 
 ```typescript
 interface TurnInput {
@@ -240,6 +255,7 @@ interface TurnInput {
   question?: string | null;
   prompt_id?: UUID | null;
   allow_external_knowledge?: boolean;
+  use_rag?: boolean;
 }
 
 type PromptSnapshot = {
@@ -249,6 +265,7 @@ type PromptSnapshot = {
 };
 
 type WebSource = { url: string; title: string };
+type RagSearchDTO = { query: string; segments: Segment[] };
 
 interface TurnDTO {
   // Entrada y operación
@@ -259,9 +276,10 @@ interface TurnDTO {
 
   // Resultado
   answer: string | null;
-  citations: Segment[];
+  citations: (Segment & { excerpt?: string })[];
   web_answer: string | null;
   web_sources: WebSource[];
+  rag_search: RagSearchDTO | null;
   insufficient_evidence: boolean;
   status: "pending" | "completed" | "failed";
   error: string | null;
@@ -277,11 +295,14 @@ interface TurnDTO {
 }
 ```
 
-`TurnInput` requiere texto o un prompt guardado. El texto admite hasta 8000 caracteres, o 2000 si acompaña a un prompt. `allow_external_knowledge` vale `false` por defecto. El turno conserva la fuente, el rango y una copia del prompt que se usaron al generar.
+`TurnInput` requiere texto o un prompt guardado. El texto admite hasta 8000 caracteres, o 2000 si acompaña a un prompt. `allow_external_knowledge` y `use_rag` valen `false` por defecto. El turno conserva la fuente, el rango y una copia del prompt que se usaron al generar.
+
+`rag_search` contiene la consulta utilizada y los segmentos seleccionados para la generación cuando se guardó esa información. PostgreSQL guarda sus IDs y `show_turn` reconstruye los segmentos a partir de la fuente del turno. `citations` recoge los subtítulos citados en la respuesta. [Serialización del turno](../../../apps/api/app/routes/turns.py#L90)
 
 ### Etiquetas, prompts y paginación
 
-**API** · [chats.py:61](../../../apps/api/app/routes/chats.py#L61) · [chats.py:133](../../../apps/api/app/routes/chats.py#L133) · [chats.py:263](../../../apps/api/app/routes/chats.py#L263) · [chats.py:336](../../../apps/api/app/routes/chats.py#L336) · [turns.py:86](../../../apps/api/app/routes/turns.py#L86)
+**API** · `apps/api/app/routes/`\
+[chats.py:62](../../../apps/api/app/routes/chats.py#L62) · [chats.py:134](../../../apps/api/app/routes/chats.py#L134) · [chats.py:267](../../../apps/api/app/routes/chats.py#L267) · [chats.py:348](../../../apps/api/app/routes/chats.py#L348) · [turns.py:134](../../../apps/api/app/routes/turns.py#L134)
 
 ```typescript
 type TagDTO = { id: UUID; name: string };
@@ -304,7 +325,7 @@ interface UsageDTO {
 
 ### Sesión
 
-**Disparador.** Montar App, entrar con Google o pulsar «Cerrar sesión».
+**Disparador.** Montar App, entrar con Google, cerrar sesión o eliminar la cuenta.
 
 **Componentes.** Web · API · Google Identity · PostgreSQL.
 
@@ -331,9 +352,13 @@ sequenceDiagram
         A->>D: Consume el intento y guarda la sesión
         A-->>W: UserResponse y cookie de sesión
     end
-    opt Cerrar sesión
+    alt Cerrar sesión
         W->>A: POST /api/auth/logout
         A->>D: Elimina la sesión
+        A-->>W: 204 y eliminación de cookie
+    else Confirma eliminar cuenta
+        W->>A: DELETE /api/auth/me
+        A->>D: Borra la cuenta y sus datos asociados
         A-->>W: 204 y eliminación de cookie
     end
 ```
@@ -342,7 +367,10 @@ sequenceDiagram
 
 `GET /api/auth/me` · sin cuerpo · `200 UserResponse`
 
-**Web → API** · [App.jsx:15](../../../apps/web/src/App.jsx#L15) · [auth.py:147](../../../apps/api/app/routes/auth.py#L147)
+**Web → API** · `apps/web/src/`\
+[App.jsx:15](../../../apps/web/src/App.jsx#L15)\
+`apps/api/app/routes/`\
+[auth.py:147](../../../apps/api/app/routes/auth.py#L147)
 
 ```python
 me(account: CurrentAccount) -> UserResponse
@@ -354,7 +382,8 @@ App monta Workspace con la cuenta recibida. Ante 401 muestra GoogleLogin. Al lim
 
 `POST /api/auth/google/challenge` · sin cuerpo · `200 GoogleChallenge`
 
-**Web** · [GoogleLogin.jsx:47](../../../apps/web/src/components/GoogleLogin.jsx#L47) · [GoogleLogin.jsx:8](../../../apps/web/src/components/GoogleLogin.jsx#L8)
+**Web** · `apps/web/src/components/`\
+[GoogleLogin.jsx:47](../../../apps/web/src/components/GoogleLogin.jsx#L47) · [GoogleLogin.jsx:8](../../../apps/web/src/components/GoogleLogin.jsx#L8)
 
 ```typescript
 prepare(): Promise<void>
@@ -363,7 +392,8 @@ loadGoogle(): Promise<GoogleIdentity>
 
 `prepare` espera el SDK de `https://accounts.google.com/gsi/client` y solicita el desafío.
 
-**API → PostgreSQL** · [auth.py:78](../../../apps/api/app/routes/auth.py#L78)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[auth.py:78](../../../apps/api/app/routes/auth.py#L78)
 
 ```python
 challenge(response: Response) -> dict
@@ -377,7 +407,8 @@ Genera un nonce y un token, borra los intentos caducados y guarda el nonce, el h
 
 `POST /api/auth/google` · `Credential` y cookie del intento · `200 UserResponse`
 
-**API** · [auth.py:92](../../../apps/api/app/routes/auth.py#L92) · [auth.py:67](../../../apps/api/app/routes/auth.py#L67)
+**API** · `apps/api/app/routes/`\
+[auth.py:92](../../../apps/api/app/routes/auth.py#L92) · [auth.py:68](../../../apps/api/app/routes/auth.py#L68)
 
 ```python
 login(body: Credential, request: Request, response: Response) -> UserResponse
@@ -392,13 +423,20 @@ verify_google(credential: str, client_id: str) -> dict
 
 `POST /api/auth/logout` · sin cuerpo · `204 No Content`
 
-**Web → API** · [Workspace.jsx:423](../../../apps/web/src/components/Workspace.jsx#L423) · [auth.py:152](../../../apps/api/app/routes/auth.py#L152)
+**Web → API** · `apps/api/app/routes/`\
+[Cierre de sesión en FastAPI](../../../apps/api/app/routes/auth.py#L171)
 
 ```python
 logout(request: Request) -> Response
 ```
 
 Si recibe la cookie, calcula su SHA-256 y elimina la fila de `sessions` cuyo `token_hash` coincide. Devuelve un `Set-Cookie` para borrar `ytchat_session`. React desmonta Workspace al completarse la petición.
+
+#### 5. Eliminar la cuenta
+
+`DELETE /api/auth/me` · sesión y origen válidos · sin cuerpo · `204 No Content`
+
+Tras confirmar en el menú de perfil, `Workspace` envía la petición. `delete_account` recoge las fuentes de los chats y turnos de la cuenta y elimina la cuenta y sus cuotas individuales. PostgreSQL elimina en cascada las sesiones, los chats, los turnos, las etiquetas y asociaciones, los prompts y las operaciones. Antes de confirmar la transacción, FastAPI elimina las fuentes afectadas que ya carecen de referencias en `chats` y `turns`. FastAPI borra la cookie de sesión y React vuelve al acceso. [Confirmación en React](../../../apps/web/src/components/Workspace.jsx#L373) · [Ruta de borrado](../../../apps/api/app/routes/auth.py#L153) · [Datos conservados](../../planning/features/account-history.md#eliminar-la-cuenta)
 
 #### Errores y casos especiales de sesión
 
@@ -443,7 +481,10 @@ sequenceDiagram
 
 #### 1. Cargar historial y prompts
 
-**Web** · [Workspace.jsx:101](../../../apps/web/src/components/Workspace.jsx#L101) · [api.js:66](../../../apps/web/src/lib/api.js#L66)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:116](../../../apps/web/src/components/Workspace.jsx#L116)\
+`apps/web/src/lib/`\
+[api.js:69](../../../apps/web/src/lib/api.js#L69)
 
 `Promise.all` inicia ambas listas con un mismo `AbortSignal`. Cada lista recorre sus páginas en serie.
 
@@ -452,7 +493,8 @@ sequenceDiagram
 | Historial | `GET /api/chats?limit=100&offset=…` | `Page<ChatDTO>` |
 | Prompts | `GET /api/prompts?limit=100&offset=…` | `Page<PromptDTO>` |
 
-**API → PostgreSQL** · [chats.py:151](../../../apps/api/app/routes/chats.py#L151) · [chats.py:93](../../../apps/api/app/routes/chats.py#L93) · [chats.py:341](../../../apps/api/app/routes/chats.py#L341)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[chats.py:152](../../../apps/api/app/routes/chats.py#L152) · [chats.py:94](../../../apps/api/app/routes/chats.py#L94) · [chats.py:352](../../../apps/api/app/routes/chats.py#L352)
 
 ```python
 list_chats(
@@ -466,7 +508,10 @@ La lista de chats ordena por actividad descendente y adjunta las etiquetas. El f
 
 #### 2. Seleccionar un chat
 
-**Web** · [api.js:77](../../../apps/web/src/lib/api.js#L77) · [Workspace.jsx:201](../../../apps/web/src/components/Workspace.jsx#L201)
+**Web** · `apps/web/src/lib/`\
+[api.js:80](../../../apps/web/src/lib/api.js#L80)\
+`apps/web/src/components/`\
+[Workspace.jsx:216](../../../apps/web/src/components/Workspace.jsx#L216)
 
 ```typescript
 chatFromApi(chat: ChatDTO): ChatView
@@ -479,7 +524,10 @@ Al recibir ambas listas, Workspace convierte los chats a `ChatView` y activa el 
 
 `GET /api/chats/{chat_id}/turns?limit=100&offset=…` · `200 Page<TurnDTO>`
 
-**Web → API → PostgreSQL** · [Workspace.jsx:119](../../../apps/web/src/components/Workspace.jsx#L119) · [turns.py:102](../../../apps/api/app/routes/turns.py#L102)
+**Web → API → PostgreSQL** · `apps/web/src/components/`\
+[Workspace.jsx:134](../../../apps/web/src/components/Workspace.jsx#L134)\
+`apps/api/app/routes/`\
+[turns.py:150](../../../apps/api/app/routes/turns.py#L150)
 
 ```python
 list_turns(chat_id: UUID, account: CurrentAccount, limit: int, offset: int) -> Page[TurnDTO]
@@ -489,7 +537,10 @@ La API comprueba propiedad, marca como fallidos los pendientes caducados y devue
 
 `GET /api/chats/{chat_id}/transcript` · `200 TranscriptDTO`
 
-**Web** · [Workspace.jsx:78](../../../apps/web/src/components/Workspace.jsx#L78) · [video.js:66](../../../apps/web/src/lib/video.js#L66) · [video.js:84](../../../apps/web/src/lib/video.js#L84)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:97](../../../apps/web/src/components/Workspace.jsx#L97)\
+`apps/web/src/lib/`\
+[video.js:66](../../../apps/web/src/lib/video.js#L66) · [video.js:84](../../../apps/web/src/lib/video.js#L84)
 
 ```typescript
 type CountedSegment = { start: number; end: number; words: number };
@@ -502,9 +553,10 @@ Workspace carga los segmentos para contar palabras y recalcula el total localmen
 
 #### 4. Cargar pistas y reproductor
 
-**Pistas.** `SubtitlePicker` [pide el catálogo con metadatos](#cambiar-pista-actualizar-o-leer-la-transcripción) si el chat carece de `subtitleTracks`. [VideoPanel.jsx:197](../../../apps/web/src/components/VideoPanel.jsx#L197)
+**Pistas.** `SubtitlePicker` [pide el catálogo con metadatos](#cambiar-pista-actualizar-o-leer-la-transcripción) si el chat carece de `subtitleTracks`. [VideoPanel.jsx:253](../../../apps/web/src/components/VideoPanel.jsx#L253)
 
-**Web → YouTube** · [YouTubePlayer.jsx:24](../../../apps/web/src/components/YouTubePlayer.jsx#L24) · [YouTubePlayer.jsx:5](../../../apps/web/src/components/YouTubePlayer.jsx#L5) · [Workspace.jsx:374](../../../apps/web/src/components/Workspace.jsx#L374)
+**Web → YouTube** · `apps/web/src/components/`\
+[YouTubePlayer.jsx:24](../../../apps/web/src/components/YouTubePlayer.jsx#L24) · [YouTubePlayer.jsx:5](../../../apps/web/src/components/YouTubePlayer.jsx#L5) · [Workspace.jsx:411](../../../apps/web/src/components/Workspace.jsx#L411)
 
 ```typescript
 type Seek = { seconds: number; revision: number } | null;
@@ -551,13 +603,17 @@ sequenceDiagram
 
 `POST /api/chats` · `{ url: string }` · `201 ChatDTO`
 
-**Web** · [Workspace.jsx:243](../../../apps/web/src/components/Workspace.jsx#L243)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:258](../../../apps/web/src/components/Workspace.jsx#L258)
 
 ```typescript
 loadVideo(event: FormEvent): Promise<boolean>
 ```
 
-**API** · [chats.py:138](../../../apps/api/app/routes/chats.py#L138) · [transcripts.py:24](../../../apps/api/app/transcripts.py#L24)
+**API** · `apps/api/app/routes/`\
+[chats.py:138](../../../apps/api/app/routes/chats.py#L138)\
+`apps/api/app/`\
+[transcripts.py:24](../../../apps/api/app/transcripts.py#L24)
 
 ```python
 create_chat(body: NewChat, account: CurrentAccount) -> ChatDTO
@@ -568,7 +624,8 @@ Workspace recorta la URL y ejecuta la mutación con `run`. La API valida la URL 
 
 #### 2. Extraer la fuente bajo un cupo temporal
 
-**API → PostgreSQL → YouTube** · [extraction.py:15](../../../apps/api/app/extraction.py#L15) · [transcripts.py:293](../../../apps/api/app/transcripts.py#L293) · [transcripts.py:299](../../../apps/api/app/transcripts.py#L299)
+**API → PostgreSQL → YouTube** · `apps/api/app/`\
+[extraction.py:15](../../../apps/api/app/extraction.py#L15) · [transcripts.py:293](../../../apps/api/app/transcripts.py#L293) · [transcripts.py:299](../../../apps/api/app/transcripts.py#L299)
 
 ```python
 extraction_slot() -> ContextManager[None]
@@ -580,7 +637,8 @@ extract_transcript(
 
 El cupo se registra en `ExtractionLease` con caducidad y se libera desde `finally`. La extracción ocurre antes de la transacción que crea el chat. `load_transcript` prepara la configuración y las cookies temporales si están habilitadas.
 
-**Metadatos y pistas** · [transcripts.py:233](../../../apps/api/app/transcripts.py#L233) · [transcripts.py:194](../../../apps/api/app/transcripts.py#L194) · [transcripts.py:155](../../../apps/api/app/transcripts.py#L155) · [transcripts.py:51](../../../apps/api/app/transcripts.py#L51)
+**Metadatos y pistas** · `apps/api/app/`\
+[transcripts.py:233](../../../apps/api/app/transcripts.py#L233) · [transcripts.py:194](../../../apps/api/app/transcripts.py#L194) · [transcripts.py:155](../../../apps/api/app/transcripts.py#L155) · [transcripts.py:51](../../../apps/api/app/transcripts.py#L51)
 
 ```python
 video_metadata(identifier: str, timeout: float, *options: str) -> dict
@@ -591,7 +649,8 @@ subtitle_tracks(metadata: dict) -> dict[tuple[str, Kind], dict]
 
 El subproceso de `yt-dlp` devuelve metadatos JSON. La API valida la duración, ordena las pistas y usa la solicitada o la primera por prioridad.
 
-**Descarga y normalización** · [transcripts.py:347](../../../apps/api/app/transcripts.py#L347) · [transcripts.py:374](../../../apps/api/app/transcripts.py#L374) · [transcripts.py:115](../../../apps/api/app/transcripts.py#L115)
+**Descarga y normalización** · `apps/api/app/`\
+[transcripts.py:347](../../../apps/api/app/transcripts.py#L347) · [transcripts.py:374](../../../apps/api/app/transcripts.py#L374) · [transcripts.py:115](../../../apps/api/app/transcripts.py#L115)
 
 ```python
 download_authenticated_track(
@@ -603,7 +662,8 @@ normalize(payload: dict, duration: float) -> list[Segment]
 
 La pista se descarga en JSON3. Con cookies se usa el subproceso. Sin ellas, HTTPX hace un GET HTTPS. `normalize` filtra, ordena y numera los segmentos.
 
-**Descripción del vídeo** · [transcripts.py:207](../../../apps/api/app/transcripts.py#L207) · [transcripts.py:261](../../../apps/api/app/transcripts.py#L261)
+**Descripción del vídeo** · `apps/api/app/`\
+[transcripts.py:207](../../../apps/api/app/transcripts.py#L207) · [transcripts.py:261](../../../apps/api/app/transcripts.py#L261)
 
 ```python
 load_channel_metadata(channel_id: object, deadline: float, *options: str) -> dict
@@ -614,7 +674,8 @@ Si queda tiempo, la API intenta completar los datos del canal. `SourceData` reú
 
 #### 3. Guardar la fuente y activar el chat
 
-**API → PostgreSQL** · [chats.py:121](../../../apps/api/app/routes/chats.py#L121) · [chats.py:106](../../../apps/api/app/routes/chats.py#L106)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[chats.py:122](../../../apps/api/app/routes/chats.py#L122) · [chats.py:107](../../../apps/api/app/routes/chats.py#L107)
 
 ```python
 store_source(db: Session, source_data: SourceData) -> Source
@@ -623,7 +684,8 @@ show_chat(chat: Chat, source: Source, tags: list[TagDTO], subtitle_tracks: list[
 
 La API inserta o reutiliza la fuente por `(video_id, version)` y crea un `Chat` con el rango `[0, duration]` en la misma transacción. Cada creación aceptada inserta un chat, aunque reutilice la fuente.
 
-**Web** · [Workspace.jsx:218](../../../apps/web/src/components/Workspace.jsx#L218)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:233](../../../apps/web/src/components/Workspace.jsx#L233)
 
 ```typescript
 storeChat(data: ChatDTO): ChatView
@@ -675,7 +737,12 @@ sequenceDiagram
 
 `GET /api/chats/{chat_id}/subtitles?include_video_metadata=true` · `200 TracksWithMetadata`
 
-**Web → API → YouTube** · [VideoPanel.jsx:204](../../../apps/web/src/components/VideoPanel.jsx#L204) · [chats.py:178](../../../apps/api/app/routes/chats.py#L178) · [transcripts.py:282](../../../apps/api/app/transcripts.py#L282)
+**Web → API → YouTube** · `apps/web/src/components/`\
+[VideoPanel.jsx:263](../../../apps/web/src/components/VideoPanel.jsx#L263)\
+`apps/api/app/routes/`\
+[chats.py:179](../../../apps/api/app/routes/chats.py#L179)\
+`apps/api/app/`\
+[transcripts.py:282](../../../apps/api/app/transcripts.py#L282)
 
 ```python
 get_subtitle_tracks(
@@ -686,7 +753,10 @@ list_subtitle_tracks(identifier: str, *, include_video_metadata: bool = False) -
 
 La API verifica propiedad y consulta el catálogo con `yt-dlp` bajo [un cupo de extracción](#crear-un-chat). Con la opción activa añade nombre del canal, descripción y fecha de publicación. Sin la opción devuelve `Track[]`.
 
-**API y Web** · [chats.py:193](../../../apps/api/app/routes/chats.py#L193) · [Workspace.jsx:233](../../../apps/web/src/components/Workspace.jsx#L233)
+**API y Web** · `apps/api/app/routes/`\
+[chats.py:195](../../../apps/api/app/routes/chats.py#L195)\
+`apps/web/src/components/`\
+[Workspace.jsx:248](../../../apps/web/src/components/Workspace.jsx#L248)
 
 ```python
 fill_video_metadata(db: Session, identifier: str, details: dict) -> None
@@ -705,7 +775,8 @@ Si faltaban metadatos y YouTube aporta valores, una transacción completa las co
 | Cambiar | `PATCH /api/chats/{chat_id}/subtitles` | `{ language: string, kind: Kind }` | `200 ChatDTO` |
 | Actualizar | `POST /api/chats/{chat_id}/subtitles/refresh` | Sin cuerpo | `200 ChatDTO` |
 
-**Web** · [Workspace.jsx:273](../../../apps/web/src/components/Workspace.jsx#L273) · [TranscriptDialog.jsx:32](../../../apps/web/src/components/TranscriptDialog.jsx#L32) · [Workspace.jsx:280](../../../apps/web/src/components/Workspace.jsx#L280)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:288](../../../apps/web/src/components/Workspace.jsx#L288) · [TranscriptDialog.jsx:32](../../../apps/web/src/components/TranscriptDialog.jsx#L32) · [Workspace.jsx:295](../../../apps/web/src/components/Workspace.jsx#L295)
 
 ```typescript
 changeSubtitles(selection: { language: string; kind: Kind }): Promise<boolean>
@@ -713,7 +784,8 @@ refresh(): Promise<void>
 refreshSubtitles(id: string, report: (message: string) => void): Promise<boolean>
 ```
 
-**API → PostgreSQL y YouTube** · [chats.py:239](../../../apps/api/app/routes/chats.py#L239) · [chats.py:244](../../../apps/api/app/routes/chats.py#L244) · [chats.py:200](../../../apps/api/app/routes/chats.py#L200)
+**API → PostgreSQL y YouTube** · `apps/api/app/routes/`\
+[chats.py:243](../../../apps/api/app/routes/chats.py#L243) · [chats.py:248](../../../apps/api/app/routes/chats.py#L248) · [chats.py:202](../../../apps/api/app/routes/chats.py#L202)
 
 ```python
 set_subtitle_track(chat_id: UUID, body: SubtitleSelection, account: CurrentAccount) -> ChatDTO
@@ -730,7 +802,10 @@ update_subtitles(chat_id: UUID, account_id: UUID, selection: tuple[str, Kind] | 
 
 `GET /api/chats/{chat_id}/transcript` · `200 TranscriptDTO`
 
-**Web → API → PostgreSQL** · [TranscriptDialog.jsx:16](../../../apps/web/src/components/TranscriptDialog.jsx#L16) · [Workspace.jsx:78](../../../apps/web/src/components/Workspace.jsx#L78) · [chats.py:295](../../../apps/api/app/routes/chats.py#L295)
+**Web → API → PostgreSQL** · `apps/web/src/components/`\
+[TranscriptDialog.jsx:16](../../../apps/web/src/components/TranscriptDialog.jsx#L16) · [Workspace.jsx:97](../../../apps/web/src/components/Workspace.jsx#L97)\
+`apps/api/app/routes/`\
+[chats.py:299](../../../apps/api/app/routes/chats.py#L299)
 
 ```python
 get_transcript(chat_id: UUID, account: CurrentAccount, download: bool = False) -> TranscriptDTO | Response
@@ -738,7 +813,10 @@ get_transcript(chat_id: UUID, account: CurrentAccount, download: bool = False) -
 
 La API comprueba propiedad y lee los segmentos del vídeo completo de la fuente guardada. Workspace los usa para contar palabras. El diálogo permite ver, copiar o descargar el texto con marcas de tiempo opcionales.
 
-**Web** · [video.js:20](../../../apps/web/src/lib/video.js#L20) · [TranscriptDialog.jsx:40](../../../apps/web/src/components/TranscriptDialog.jsx#L40) · [TranscriptDialog.jsx:49](../../../apps/web/src/components/TranscriptDialog.jsx#L49)
+**Web** · `apps/web/src/lib/`\
+[video.js:20](../../../apps/web/src/lib/video.js#L20)\
+`apps/web/src/components/`\
+[TranscriptDialog.jsx:40](../../../apps/web/src/components/TranscriptDialog.jsx#L40) · [TranscriptDialog.jsx:49](../../../apps/web/src/components/TranscriptDialog.jsx#L49)
 
 ```typescript
 formatTranscript(segments: Segment[], withTimestamps: boolean): string
@@ -778,7 +856,8 @@ sequenceDiagram
 
 #### 1. Actualizar el borrador y esperar la pausa
 
-**Web** · [VideoPanel.jsx:85](../../../apps/web/src/components/VideoPanel.jsx#L85) · [Workspace.jsx:253](../../../apps/web/src/components/Workspace.jsx#L253) · [Workspace.jsx:260](../../../apps/web/src/components/Workspace.jsx#L260) · [Workspace.jsx:267](../../../apps/web/src/components/Workspace.jsx#L267)
+**Web** · `apps/web/src/components/`\
+[VideoPanel.jsx:90](../../../apps/web/src/components/VideoPanel.jsx#L90) · [Workspace.jsx:268](../../../apps/web/src/components/Workspace.jsx#L268) · [Workspace.jsx:275](../../../apps/web/src/components/Workspace.jsx#L275) · [Workspace.jsx:282](../../../apps/web/src/components/Workspace.jsx#L282)
 
 ```typescript
 updateTime(side: "start" | "end", value: number): boolean
@@ -792,7 +871,8 @@ saveRange(id: string, draft: VideoRange): void
 
 `PATCH /api/chats/{chat_id}/range` · `VideoRange` · `200 ChatDTO`
 
-**API → PostgreSQL** · [chats.py:41](../../../apps/api/app/routes/chats.py#L41) · [chats.py:249](../../../apps/api/app/routes/chats.py#L249)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[chats.py:42](../../../apps/api/app/routes/chats.py#L42) · [chats.py:253](../../../apps/api/app/routes/chats.py#L253)
 
 ```python
 set_range(chat_id: UUID, body: Range, account: CurrentAccount) -> ChatDTO
@@ -816,19 +896,29 @@ Pydantic exige límites finitos, un inicio no negativo y un fin posterior al ini
 
 **Precondición.** Chat propio con la versión de contexto vigente y sin una generación pendiente para una operación nueva.
 
-**Componentes.** Web · API · PostgreSQL · OpenRouter.
+**Componentes.** Web · API · PostgreSQL · LanceDB embebido · Gemini API · OpenRouter.
 
 ```mermaid
 sequenceDiagram
     participant W as ChatPanel y Workspace
     participant A as FastAPI
     participant D as PostgreSQL
+    participant G as Gemini API
     participant O as OpenRouter
     W->>A: POST /api/chats/{id}/turns
     A->>D: Busca el ID de operación bajo bloqueo
     alt Operación nueva admitida
         A->>D: Reserva cuota y guarda el turno pendiente
         D-->>A: Confirma la transacción
+        opt RAG activo con subtítulos elegibles
+            A->>O: Solicita reformular la consulta en el idioma de la pista
+            O-->>A: Consulta reformulada o fallo
+            Note over A: Si la reformulación falla, usa la entrada original
+            A->>G: Embedding de la consulta y lotes de fragmentos si hace falta
+            G-->>A: Vectores
+            A->>A: LanceDB filtra por rango y combina kNN y BM25
+            A->>A: Ajusta los subtítulos al presupuesto
+        end
         par Vídeo si hay evidencia
             A->>O: Mensajes y esquema JSON
             O-->>A: Respuesta y citas del vídeo
@@ -847,7 +937,10 @@ sequenceDiagram
 
 `POST /api/chats/{chat_id}/turns` · [TurnInput](#turnos-y-respuestas) · `201 TurnDTO` para un turno nuevo
 
-**Web** · [ChatPanel.jsx:144](../../../apps/web/src/components/ChatPanel.jsx#L144) · [Workspace.jsx:287](../../../apps/web/src/components/Workspace.jsx#L287) · [api.js:89](../../../apps/web/src/lib/api.js#L89)
+**Web** · `apps/web/src/components/`\
+[ChatPanel.jsx:189](../../../apps/web/src/components/ChatPanel.jsx#L189) · [Workspace.jsx:302](../../../apps/web/src/components/Workspace.jsx#L302)\
+`apps/web/src/lib/`\
+[api.js:92](../../../apps/web/src/lib/api.js#L92)
 
 ```typescript
 submit(event: FormEvent): Promise<void>
@@ -855,16 +948,18 @@ send(
   question: string,
   prompt: PromptDTO | undefined,
   operationId: string,
-  allowExternalKnowledge: boolean
-): Promise<boolean>
+  allowExternalKnowledge: boolean,
+  useRag: boolean
+): Promise<false | 'retry' | 'sent' | 'context_too_large'>
 sendTurn(api: Function, chatPath: string, body: TurnInput): Promise<TurnDTO>
 ```
 
-`submit` valida el formulario y conserva el UUID de un intento si siguen coincidiendo la versión de contexto, el prompt, el texto y el permiso web. Workspace añade la versión al cuerpo y cambia a la vista de chat en móvil.
+`submit` valida el formulario y conserva el UUID de un intento si siguen coincidiendo la versión de contexto, el prompt, el texto y las opciones de RAG y búsqueda web. Workspace añade la versión al cuerpo y cambia a la vista de chat en móvil.
 
 #### 2. Admitir el turno en una transacción
 
-**API → PostgreSQL** · [turns.py:134](../../../apps/api/app/routes/turns.py#L134) · [turns.py:76](../../../apps/api/app/routes/turns.py#L76) · [chats.py:329](../../../apps/api/app/routes/chats.py#L329)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[turns.py:186](../../../apps/api/app/routes/turns.py#L186) · [turns.py:125](../../../apps/api/app/routes/turns.py#L125) · [chats.py:341](../../../apps/api/app/routes/chats.py#L341)
 
 ```python
 create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, response: Response) -> TurnDTO
@@ -874,9 +969,10 @@ owned_prompt(db: Session, account_id: UUID, prompt_id: UUID) -> SavedPrompt
 
 1. **Identidad.** El handler calcula una huella del cuerpo, bloquea el chat con `owned_chat(..., lock=True)` y busca la operación por cuenta y UUID. Si el chat y la huella coinciden, devuelve el turno existente con 202 o 200, según su estado. El reenvío no reserva otra cuota. Reutilizar el UUID con otro chat o cuerpo da 409.
 2. **Contexto.** Para una operación nueva, comprueba que el chat esté libre y compara `context_version`. Selecciona los segmentos enteros contenidos en el rango. Si hay un prompt, verifica propiedad y guarda una copia del título, las instrucciones y el texto complementario.
-3. **Mensajes.** La rama de vídeo envía el ID y el texto de cada segmento. La rama web usa un extracto breve y su propia representación del historial, con las respuestas web previas. Ambas usan solo turnos completados de la misma versión de contexto. El handler estima el tamaño con bytes UTF-8, margen para el esquema e historial, y rechaza un contexto por encima del límite.
+3. **Mensajes.** La rama de vídeo envía el ID y el texto de cada segmento. La rama web usa un extracto breve y su propia representación del historial, con las respuestas web previas. Ambas usan solo turnos completados de la misma versión de contexto. El handler estima el tamaño con bytes UTF-8, margen para el esquema e historial. Con RAG activo, comprueba el espacio disponible antes de seleccionar la evidencia fuera de la transacción.
 
-**API · Construcción y estimación** · [generation.py:126](../../../apps/api/app/generation.py#L126) · [generation.py:166](../../../apps/api/app/generation.py#L166)
+**API · Construcción y estimación** · `apps/api/app/`\
+[generation.py:212](../../../apps/api/app/generation.py#L212) · [generation.py:252](../../../apps/api/app/generation.py#L252)
 
 ```python
 build_messages(
@@ -888,7 +984,10 @@ input_token_bound(messages: list[Message]) -> int
 
 Cada `Message` contiene `{role: str, content: str}`.
 
-**API → PostgreSQL · Cuota y concurrencia** · [generation.py:322](../../../apps/api/app/generation.py#L322) · [turns.py:43](../../../apps/api/app/routes/turns.py#L43)
+**API → PostgreSQL · Cuota y concurrencia** · `apps/api/app/`\
+[generation.py:448](../../../apps/api/app/generation.py#L448)\
+`apps/api/app/routes/`\
+[turns.py:50](../../../apps/api/app/routes/turns.py#L50)
 
 ```python
 provider_key() -> str
@@ -899,7 +998,10 @@ reserve_quota(db: Session, account_id: UUID, day: date) -> None
 
 #### 3. Ejecutar las ramas fuera de la transacción
 
-**API** · [generation.py:171](../../../apps/api/app/generation.py#L171) · [generation.py:265](../../../apps/api/app/generation.py#L265) · [generation.py:249](../../../apps/api/app/generation.py#L249)
+Con `use_rag: true` y subtítulos elegibles, `rewrite_rag_query` envía a OpenRouter la pregunta, las instrucciones del prompt si existe, el idioma de la pista y el historial compatible. Si la reformulación falla, agota su plazo o supera el presupuesto de entrada, usa la pregunta y las instrucciones disponibles. `retrieve` selecciona candidatos mediante Gemini y LanceDB. `fit_rag_context` ajusta los subtítulos al presupuesto antes de generar. Si la selección queda vacía, FastAPI sigue con la búsqueda web cuando está activada o guarda un aviso de evidencia insuficiente. [Reformulación](../../../apps/api/app/generation.py#L368) · [Recuperación](../../../apps/api/app/rag.py#L223) · [Selección de contexto](../../../apps/api/app/routes/turns.py#L63) · [Generación del turno](../../../apps/api/app/routes/turns.py#L284)
+
+**API** · `apps/api/app/`\
+[generation.py:257](../../../apps/api/app/generation.py#L257) · [generation.py:398](../../../apps/api/app/generation.py#L398) · [generation.py:341](../../../apps/api/app/generation.py#L341)
 
 ```python
 generate(
@@ -917,7 +1019,8 @@ async def generation_attempt(request: Awaitable[T] | None, timeout: float) -> T 
 
 `POST https://openrouter.ai/api/v1/chat/completions` · HTTPS con Bearer y cuerpo JSON
 
-**API → OpenRouter** · [generation.py:175](../../../apps/api/app/generation.py#L175)
+**API → OpenRouter** · `apps/api/app/`\
+[generation.py:261](../../../apps/api/app/generation.py#L261)
 
 ```python
 async def request_completion(client: AsyncClient, key: str, timeout: float, payload: dict) -> dict
@@ -927,10 +1030,11 @@ Ambas ramas envían el modelo, los mensajes y el límite de salida. La API lee h
 
 | Rama | Cuándo se ejecuta | Resultado |
 | --- | --- | --- |
-| Vídeo | Hay segmentos en el rango. | Respuesta estructurada con citas al vídeo. |
+| Vídeo | Hay subtítulos que enviar tras aplicar el rango y, cuando corresponde, RAG. | Respuesta estructurada con citas al vídeo. |
 | Web | La persona habilita la búsqueda web. | Texto con fuentes URL. |
 
-**Rama de vídeo** · [generation.py:222](../../../apps/api/app/generation.py#L222) · [generation.py:196](../../../apps/api/app/generation.py#L196)
+**Rama de vídeo** · `apps/api/app/`\
+[generation.py:308](../../../apps/api/app/generation.py#L308) · [generation.py:282](../../../apps/api/app/generation.py#L282)
 
 ```python
 async def request_video_reply(
@@ -941,7 +1045,8 @@ parse_video_reply(message: dict, evidence: list[Segment]) -> ModelReply
 
 Envía un esquema JSON estricto para `{answer: str, citations: list[int], insufficient_evidence: bool}`. `parse_video_reply` deriva los IDs de las citas inline y los valida contra la evidencia. Si falla el análisis de la primera respuesta, la rama pide una corrección al modelo una vez.
 
-**Rama web** · [generation.py:238](../../../apps/api/app/generation.py#L238) · [generation.py:103](../../../apps/api/app/generation.py#L103)
+**Rama web** · `apps/api/app/`\
+[generation.py:330](../../../apps/api/app/generation.py#L330) · [generation.py:173](../../../apps/api/app/generation.py#L173)
 
 ```python
 async def request_web_reply(client: AsyncClient, key: str, timeout: float, payload: dict) -> tuple[str, list[WebSource]]
@@ -950,7 +1055,8 @@ extract_web_sources(message: dict) -> list[WebSource]
 
 Requiere la herramienta `openrouter:web_search` con motor Parallel. Extrae anotaciones URL válidas y únicas, y retira los marcadores internos del texto. La sección web visible requiere texto y fuentes.
 
-**Resultado combinado** · [generation.py:97](../../../apps/api/app/generation.py#L97)
+**Resultado combinado** · `apps/api/app/`\
+[generation.py:167](../../../apps/api/app/generation.py#L167)
 
 ```python
 class GeneratedTurn:
@@ -963,7 +1069,10 @@ Si falla la rama web y el vídeo es válido, se conserva la respuesta del vídeo
 
 #### 4. Confirmar y mostrar el resultado
 
-**API → PostgreSQL** · [generation.py:329](../../../apps/api/app/generation.py#L329) · [turns.py:69](../../../apps/api/app/routes/turns.py#L69) · [turns.py:56](../../../apps/api/app/routes/turns.py#L56)
+**API → PostgreSQL** · `apps/api/app/`\
+[generation.py:455](../../../apps/api/app/generation.py#L455)\
+`apps/api/app/routes/`\
+[turns.py:118](../../../apps/api/app/routes/turns.py#L118) · [turns.py:90](../../../apps/api/app/routes/turns.py#L90)
 
 ```python
 verified_citations(reply: ModelReply, evidence: list[Segment]) -> list[Segment]
@@ -973,7 +1082,8 @@ show_turn(turn: Turn, source: Source) -> TurnDTO
 
 La API verifica las citas y recupera sus segmentos. Una excepción `ModelFailure` produce un resultado `failed` con su código en `error`. La segunda transacción aplica el resultado si el turno sigue `pending`, vuelve a leerlo y serializa el estado persistido. La respuesta HTTP del turno recién creado es 201, incluso si el estado es `failed`.
 
-**Web** · [Workspace.jsx:287](../../../apps/web/src/components/Workspace.jsx#L287) · [ChatPanel.jsx:39](../../../apps/web/src/components/ChatPanel.jsx#L39)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:302](../../../apps/web/src/components/Workspace.jsx#L302) · [ChatPanel.jsx:67](../../../apps/web/src/components/ChatPanel.jsx#L67)
 
 ```typescript
 Answer(props: { turn: TurnDTO; videoId: string; onSeek: (seconds: number) => void }): JSX.Element
@@ -991,6 +1101,7 @@ Answer(props: { turn: TurnDTO; videoId: string; onSeek: (seconds: number) => voi
 | 422 `range_has_no_subtitles` o `context_too_large` | No hay evidencia con búsqueda web desactivada, o el contexto supera el máximo. |
 | 429 `global_quota_exhausted`, `user_quota_exhausted` o `generation_busy` | Se alcanzó una cuota diaria o el límite de generaciones concurrentes. |
 | 503 `generation_unavailable` | Falta la clave o la configuración necesaria para iniciar la generación. |
+| 503 `rag_unavailable` | El turno pide RAG y falta la clave de Gemini. Si falla la recuperación tras admitir el turno, el error de RAG se guarda en el turno. |
 | `TurnDTO.status = "failed"` | La generación admitida acabó en fallo, sin una respuesta utilizable, o el turno caducó. |
 | Fallo de red o determinados 5xx | [Consulta de la operación y posible reenvío](#recuperar-un-turno). |
 
@@ -1019,7 +1130,8 @@ sequenceDiagram
 
 `GET /api/chats/{chat_id}/operations/{operation_id}` · sin cuerpo · `200` o `202 TurnDTO`
 
-**Web** · [api.js:89](../../../apps/web/src/lib/api.js#L89)
+**Web** · `apps/web/src/lib/`\
+[api.js:92](../../../apps/web/src/lib/api.js#L92)
 
 ```typescript
 sendTurn(api: Function, chatPath: string, body: TurnInput): Promise<TurnDTO>
@@ -1029,7 +1141,8 @@ Tras un fallo de red o un 5xx sin código o con `service_unavailable`, `sendTurn
 
 #### 2. Resolver la operación persistida
 
-**API → PostgreSQL** · [turns.py:121](../../../apps/api/app/routes/turns.py#L121) · [turns.py:69](../../../apps/api/app/routes/turns.py#L69) · [chats.py:81](../../../apps/api/app/routes/chats.py#L81)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[turns.py:173](../../../apps/api/app/routes/turns.py#L173) · [turns.py:118](../../../apps/api/app/routes/turns.py#L118) · [chats.py:82](../../../apps/api/app/routes/chats.py#L82)
 
 ```python
 get_operation(chat_id: UUID, operation_id: UUID, account: CurrentAccount, response: Response) -> TurnDTO
@@ -1039,7 +1152,8 @@ En una transacción comprueba la propiedad del chat, busca la operación por cue
 
 #### 3. Consultar periódicamente el pendiente
 
-**Web** · [Workspace.jsx:136](../../../apps/web/src/components/Workspace.jsx#L136)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:146](../../../apps/web/src/components/Workspace.jsx#L146)
 
 ```typescript
 refresh(): Promise<void>
@@ -1077,7 +1191,10 @@ sequenceDiagram
 
 `GET /api/chats/{chat_id}` · `200 ChatDTO`
 
-**Web → API → PostgreSQL** · [Workspace.jsx:301](../../../apps/web/src/components/Workspace.jsx#L301) · [Workspace.jsx:322](../../../apps/web/src/components/Workspace.jsx#L322) · [chats.py:171](../../../apps/api/app/routes/chats.py#L171)
+**Web → API → PostgreSQL** · `apps/web/src/components/`\
+[Workspace.jsx:322](../../../apps/web/src/components/Workspace.jsx#L322) · [Workspace.jsx:345](../../../apps/web/src/components/Workspace.jsx#L345)\
+`apps/api/app/routes/`\
+[chats.py:172](../../../apps/api/app/routes/chats.py#L172)
 
 ```python
 get_chat(chat_id: UUID, account: CurrentAccount) -> ChatDTO
@@ -1093,14 +1210,16 @@ Workspace lo pide tras `context_changed` o después de vaciar la conversación. 
 | Vaciar conversación | `DELETE /api/chats/{chat_id}/turns` | 204 |
 | Eliminar turno | `DELETE /api/chats/{chat_id}/turns/{turn_id}` | 204 |
 
-**Web** · [Workspace.jsx:313](../../../apps/web/src/components/Workspace.jsx#L313) · [Workspace.jsx:332](../../../apps/web/src/components/Workspace.jsx#L332)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:336](../../../apps/web/src/components/Workspace.jsx#L336) · [Workspace.jsx:355](../../../apps/web/src/components/Workspace.jsx#L355)
 
 ```typescript
 confirmAction(): void
 confirmTurnDeletion(): void
 ```
 
-**API → PostgreSQL** · [chats.py:312](../../../apps/api/app/routes/chats.py#L312) · [chats.py:320](../../../apps/api/app/routes/chats.py#L320) · [turns.py:113](../../../apps/api/app/routes/turns.py#L113)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[chats.py:316](../../../apps/api/app/routes/chats.py#L316) · [chats.py:329](../../../apps/api/app/routes/chats.py#L329) · [turns.py:161](../../../apps/api/app/routes/turns.py#L161)
 
 ```python
 delete_chat(chat_id: UUID, account: CurrentAccount) -> None
@@ -1118,13 +1237,15 @@ Las tres operaciones bloquean el chat, comprueban que esté libre y aplican el b
 
 `PUT /api/chats/{chat_id}/tags` · `{ tags: string[] }` · `200 ChatDTO`
 
-**Web** · [Workspace.jsx:343](../../../apps/web/src/components/Workspace.jsx#L343)
+**Web** · `apps/web/src/components/`\
+[Workspace.jsx:380](../../../apps/web/src/components/Workspace.jsx#L380)
 
 ```typescript
 saveTags(event: FormEvent): void
 ```
 
-**API → PostgreSQL** · [chats.py:271](../../../apps/api/app/routes/chats.py#L271)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[chats.py:275](../../../apps/api/app/routes/chats.py#L275)
 
 ```python
 replace_tags(chat_id: UUID, body: ChatTags, account: CurrentAccount) -> ChatDTO
@@ -1140,14 +1261,16 @@ React obtiene un nombre por línea. La API deduplica con `casefold`, bloquea el 
 | Editar | `PUT /api/prompts/{prompt_id}` | `PromptInput` | `200 PromptDTO` |
 | Eliminar | `DELETE /api/prompts/{prompt_id}` | Sin cuerpo | 204 |
 
-**Web** · [PromptsDialog.jsx:5](../../../apps/web/src/components/PromptsDialog.jsx#L5) · [Workspace.jsx:352](../../../apps/web/src/components/Workspace.jsx#L352) · [Workspace.jsx:362](../../../apps/web/src/components/Workspace.jsx#L362)
+**Web** · `apps/web/src/components/`\
+[PromptsDialog.jsx:5](../../../apps/web/src/components/PromptsDialog.jsx#L5) · [Workspace.jsx:389](../../../apps/web/src/components/Workspace.jsx#L389) · [Workspace.jsx:399](../../../apps/web/src/components/Workspace.jsx#L399)
 
 ```typescript
 savePrompt(input: PromptInput & { id?: UUID }): Promise<boolean>
 deletePrompt(id: string): Promise<boolean>
 ```
 
-**API → PostgreSQL** · [chats.py:354](../../../apps/api/app/routes/chats.py#L354) · [chats.py:369](../../../apps/api/app/routes/chats.py#L369) · [chats.py:377](../../../apps/api/app/routes/chats.py#L377)
+**API → PostgreSQL** · `apps/api/app/routes/`\
+[chats.py:365](../../../apps/api/app/routes/chats.py#L365) · [chats.py:380](../../../apps/api/app/routes/chats.py#L380) · [chats.py:388](../../../apps/api/app/routes/chats.py#L388)
 
 ```python
 create_prompt(body: PromptInput, account: CurrentAccount) -> PromptDTO
@@ -1163,6 +1286,22 @@ El diálogo usa la lista cargada por Workspace. El POST inserta un `SavedPrompt`
 - **409 `generation_pending`.** El chat está ocupado al intentar borrarlo, vaciarlo o eliminar un turno.
 - Los errores de las mutaciones pasan por [`run`](#paginación-y-mutaciones).
 
+### Exportar el chat a Markdown
+
+**Disparador.** Elegir «Exportar a Markdown» en «Opciones del chat». `Workspace` abre `ChatExportDialog` con el chat activo y los turnos que tiene cargados en ese momento. [Apertura en Workspace](../../../apps/web/src/components/Workspace.jsx#L497) · [Diagrama de secuencia del nivel 3](03-components.md#11-exportar-el-chat-a-markdown)
+
+**Web** · `apps/web/src/components/`\
+[ChatExportDialog.jsx:6](../../../apps/web/src/components/ChatExportDialog.jsx#L6)\
+`apps/web/src/lib/`\
+[chatMarkdown.js:18](../../../apps/web/src/lib/chatMarkdown.js#L18)
+
+```typescript
+ChatExportDialog(props: { chat: ChatView; turns: TurnDTO[]; onClose: () => void }): JSX.Element
+formatChatMarkdown(chat: ChatView, turns: TurnDTO[]): string
+```
+
+`formatChatMarkdown` genera el texto de la vista previa con el rango de cada turno completado, las citas enlazadas al vídeo y las fuentes web. Para los turnos pendientes o fallidos incluye el mensaje de estado. `copy` llama a `navigator.clipboard.writeText` y muestra el resultado. `download` crea un `Blob` de tipo `text/markdown`, activa la descarga del archivo `.md` y revoca la URL temporal. La exportación reutiliza el estado de React, por lo que la vista previa, la copia y la descarga se ejecutan sin peticiones HTTP adicionales. [Copia y descarga](../../../apps/web/src/components/ChatExportDialog.jsx#L10) · [Carga previa de turnos](#3-cargar-conversación-y-transcripción)
+
 ## Referencia de endpoints
 
 ### Rutas utilizadas por React
@@ -1173,6 +1312,7 @@ El diálogo usa la lista cargada por Workspace. El POST inserta un `SavedPrompt`
 | `POST /api/auth/google/challenge` | [Sesión](#sesión) |
 | `POST /api/auth/google` | [Sesión](#sesión) |
 | `POST /api/auth/logout` | [Sesión](#sesión) |
+| `DELETE /api/auth/me` | [Eliminar la cuenta](#5-eliminar-la-cuenta) |
 | `GET /api/chats` | [Cargar historial](#abrir-el-workspace-o-cambiar-de-chat) |
 | `GET /api/prompts` | [Cargar prompts](#abrir-el-workspace-o-cambiar-de-chat) |
 | `GET /api/chats/{chat_id}/turns` | [Cargar conversación](#abrir-el-workspace-o-cambiar-de-chat) |
@@ -1200,10 +1340,10 @@ El diálogo usa la lista cargada por Workspace. El POST inserta un `SavedPrompt`
 | `GET /api/health` | `{"status":"ok"}` desde FastAPI. | [main.py:88](../../../apps/api/app/main.py#L88) |
 | `GET /api/ready` | Ejecuta `SELECT 1` y devuelve `{"status":"ok"}`. | [main.py:93](../../../apps/api/app/main.py#L93) |
 | `GET /api/docs` y `GET /api/openapi.json` | UI de Swagger y esquema OpenAPI. | [main.py:65](../../../apps/api/app/main.py#L65) |
-| `GET /api/usage` | `UsageDTO` con los contadores de `DailyQuota` del día UTC y los límites de configuración. | [turns.py:86](../../../apps/api/app/routes/turns.py#L86) |
-| `GET /api/tags` | `Page<TagDTO>` con las etiquetas de la cuenta. | [chats.py:263](../../../apps/api/app/routes/chats.py#L263) |
-| `GET /api/prompts/{prompt_id}` | `PromptDTO`, tras comprobar propiedad con `owned_prompt`. | [chats.py:363](../../../apps/api/app/routes/chats.py#L363) |
-| `GET /api/chats/{chat_id}/transcript?download=true` | Respuesta de texto con `Content-Disposition: attachment`. | [chats.py:295](../../../apps/api/app/routes/chats.py#L295) |
+| `GET /api/usage` | `UsageDTO` con los contadores de `DailyQuota` del día UTC y los límites de configuración. | [turns.py:134](../../../apps/api/app/routes/turns.py#L134) |
+| `GET /api/tags` | `Page<TagDTO>` con las etiquetas de la cuenta. | [chats.py:267](../../../apps/api/app/routes/chats.py#L267) |
+| `GET /api/prompts/{prompt_id}` | `PromptDTO`, tras comprobar propiedad con `owned_prompt`. | [chats.py:374](../../../apps/api/app/routes/chats.py#L374) |
+| `GET /api/chats/{chat_id}/transcript?download=true` | Respuesta de texto con `Content-Disposition: attachment`. | [chats.py:299](../../../apps/api/app/routes/chats.py#L299) |
 
 ```python
 health() -> dict[str, str]
@@ -1216,6 +1356,6 @@ timestamp(seconds: float) -> str
 
 Los healthchecks de Compose invocan `readiness`. [Compose local](../../../compose.local.yaml) · [Compose EC2](../../../compose.yaml)
 
-Para la descarga HTTP, `get_transcript` llama a `timestamp` para formatear los límites de cada segmento. [chats.py:286](../../../apps/api/app/routes/chats.py#L286)
+Para la descarga HTTP, `get_transcript` llama a `timestamp` para formatear los límites de cada segmento. [chats.py:291](../../../apps/api/app/routes/chats.py#L291)
 
 [Índice de arquitectura](../overview.md) · [Nivel 3 · Componentes](03-components.md) · [Copia de la versión anterior](../04-code-flows.backup.md)

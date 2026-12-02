@@ -16,6 +16,7 @@
 | [Prompts personales](features/saved-prompts.md) | Instrucciones reutilizables por cuenta y complemento opcional |
 | [Guardrails](features/usage-guardrails.md) | Constantes, tamaño y cuotas de generación |
 | [Chat fundamentado](features/grounded-chat.md) | Evidencia, citas, contexto y fallos al responder |
+| [Recuperación de subtítulos (RAG)](features/transcript-rag.md) | Activación manual, búsqueda híbrida en LanceDB y caché |
 | [ROADMAP](ROADMAP.md) | Secuencia, dependencias y evidencia de implementación |
 | [Prompts de diseño](prompts/README.md) | Preparación y revisión de exploraciones visuales |
 

@@ -20,7 +20,7 @@ Editar constantes requiere publicar una nueva versión del backend. La interfaz 
 
 1. Autenticar y autorizar; validar tamaño de petición, pregunta, vídeo, rango e identificador de operación.
 2. Construir el contexto permitido y calcular tokens con el método adecuado al modelo. No confiar en el cálculo del navegador.
-3. Si excede `MAX_CONTEXT_TOKENS`, rechazar antes del proveedor con motivo `context_too_large`; pedir reducir el rango o iniciar contexto nuevo. No truncar evidencia o conversación en silencio.
+3. La [recuperación de subtítulos](transcript-rag.md) selecciona evidencia dentro del presupuesto cuando el botón de RAG está activado. Validar la entrada final en ambos modos. Si la entrada directa o el historial y las instrucciones sin evidencia exceden `MAX_CONTEXT_TOKENS`, devolver `context_too_large` y conservar la pregunta.
 4. Reservar de forma atómica una unidad en los contadores diarios del usuario y global, junto con el registro idempotente de operación.
 5. Solo con reserva confirmada, llamar al modelo con salida acotada y persistir el resultado/estado del turno.
 

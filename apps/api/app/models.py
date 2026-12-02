@@ -59,7 +59,7 @@ class Chat(Base):
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
-    source_id: Mapped[UUID] = mapped_column(ForeignKey("sources.id"))
+    source_id: Mapped[UUID] = mapped_column(ForeignKey("sources.id"), index=True)
     range_start: Mapped[float]
     range_end: Mapped[float]
     context_version: Mapped[int] = mapped_column(default=1)
@@ -115,7 +115,7 @@ class Turn(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     chat_id: Mapped[UUID] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"))
     operation_id: Mapped[UUID]
-    source_id: Mapped[UUID] = mapped_column(ForeignKey("sources.id"))
+    source_id: Mapped[UUID] = mapped_column(ForeignKey("sources.id"), index=True)
     context_version: Mapped[int]
     range_start: Mapped[float]
     range_end: Mapped[float]
@@ -125,6 +125,7 @@ class Turn(Base):
     web_answer: Mapped[str | None] = mapped_column(Text)
     citations: Mapped[list[dict]] = mapped_column(JSON, default=list)
     web_sources: Mapped[list[dict]] = mapped_column(JSON, server_default=text("'[]'"))
+    rag_search: Mapped[dict | None] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str | None] = mapped_column(String(50))
     insufficient_evidence: Mapped[bool] = mapped_column(default=False)

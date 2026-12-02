@@ -25,12 +25,15 @@ apps/api/
 │   ├── routes/            # Sesión, vídeos, chats y turnos
 │   ├── db.py              # Conexiones PostgreSQL
 │   ├── transcripts.py     # yt-dlp y subtítulos temporizados
+│   ├── rag.py             # Gemini y búsqueda híbrida en LanceDB
 │   └── generation.py      # Contexto y OpenRouter
 ├── migrations/            # Migraciones versionadas de Alembic
 └── tests/                 # Pruebas de API y persistencia
 ```
 
 FastAPI autoriza cada operación y aplica el rango seleccionado al construir el contexto de la pregunta. Antes de llamar al modelo, reserva cuota en una transacción corta de PostgreSQL. Al completar la generación, guarda el turno con su rango y sus citas. Las migraciones se ejecutan en un paso explícito de desarrollo o despliegue, fuera de la atención de peticiones. [Recorrido de vídeo y pregunta](video-question-flow.md) · [Persistencia SQL](relational-data.md)
+
+Con RAG activo, FastAPI selecciona la evidencia fuera de la transacción de admisión con Gemini y LanceDB. El límite de 1 GB de la caché se comparte entre las peticiones del mismo proceso. [RAG](../planning/features/transcript-rag.md)
 
 ## Orden para comprobarlo
 

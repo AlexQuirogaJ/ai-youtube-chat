@@ -13,8 +13,13 @@ from ..citation_excerpts import citation_excerpt
 from ..config import settings
 from ..db import db_session
 from ..errors import error
-from ..generation import ModelFailure, build_messages, generate, input_token_bound, provider_key, verified_citations
+from ..generation import (
+    GeneratedTurn, ModelFailure, ModelReply, answer_without_citations, build_messages, generate,
+    input_token_bound, provider_key, rewrite_rag_query, verified_citations,
+)
 from ..models import DailyQuota, Operation, Source, Turn
+from ..rag import retrieve
+from ..sources import delete_unused_sources, lock_source_references
 from .auth import CurrentAccount
 from .chats import Body, PageLimit, PageOffset, ensure_idle, expire_pending, owned_chat, owned_prompt, page
 
@@ -27,6 +32,7 @@ class TurnInput(Body):
     prompt_id: UUID | None = None
     context_version: int = Field(ge=1)
     allow_external_knowledge: bool = Field(default=False, strict=True)
+    use_rag: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def require_input(self):
@@ -54,15 +60,53 @@ def reserve_quota(db, account_id, day):
                         reset_at=reset_time(day))
 
 
+def fit_rag_context(ranked, build, history, web_history, include_web, max_tokens):
+    def prepare(segments):
+        evidence = sorted(segments, key=lambda cue: (cue["start"], cue["id"]))
+        messages = build(history, segments=evidence)
+        web_messages = build(web_history, web=True, segments=evidence) if include_web else None
+        return evidence, messages, web_messages
+
+    def fits(context):
+        _, messages, web_messages = context
+        return input_token_bound(messages) <= max_tokens and (
+            web_messages is None or input_token_bound(web_messages) <= max_tokens
+        )
+
+    complete = prepare(ranked)
+    if fits(complete):
+        return complete
+
+    accepted = prepare([])
+    for segment in ranked:
+        candidate = prepare([*accepted[0], segment])
+        if fits(candidate):
+            accepted = candidate
+    if not accepted[0]:
+        raise ModelFailure("rag_context_too_large")
+    return accepted
+
+
 def show_turn(turn, source):
     citations = []
     for citation in turn.citations:
-        excerpt = citation_excerpt(citation, source.segments, source.language)
-        citations.append({**citation, "excerpt": excerpt} if excerpt != citation["text"] else citation)
+        if "excerpt" in citation:
+            citations.append(citation)
+        else:
+            excerpt = citation_excerpt(citation, source.segments, source.language)
+            citations.append({**citation, "excerpt": excerpt} if excerpt != citation["text"] else citation)
+    rag_search = None
+    if turn.rag_search is not None:
+        selected_ids = turn.rag_search["subtitle_ids"]
+        segments_by_id = {segment["id"]: segment for segment in source.segments} if selected_ids else {}
+        rag_search = {
+            "query": turn.rag_search["query"],
+            "segments": [segments_by_id[subtitle_id] for subtitle_id in selected_ids],
+        }
     return {
         "id": turn.id, "operation_id": turn.operation_id, "question": turn.question,
         "prompt": turn.prompt_snapshot, "answer": turn.answer, "citations": citations,
-        "web_answer": turn.web_answer, "web_sources": turn.web_sources,
+        "web_answer": turn.web_answer, "web_sources": turn.web_sources, "rag_search": rag_search,
         "source_version": source.version, "video_id": source.video_id,
         "language": source.language, "subtitle_kind": source.kind,
         "range": {"start": turn.range_start, "end": turn.range_end},
@@ -117,9 +161,13 @@ def list_turns(chat_id: UUID, account: CurrentAccount, limit: PageLimit = 30, of
 @router.delete("/chats/{chat_id}/turns/{turn_id}", status_code=204)
 def delete_turn(chat_id: UUID, turn_id: UUID, account: CurrentAccount):
     with db_session() as db, db.begin():
+        lock_source_references(db)
         chat, _ = owned_chat(db, account.id, chat_id, lock=True)
         ensure_idle(db, chat.id)
-        db.execute(delete(Turn).where(Turn.chat_id == chat.id, Turn.id == turn_id))
+        source_ids = db.scalars(
+            delete(Turn).where(Turn.chat_id == chat.id, Turn.id == turn_id).returning(Turn.source_id)
+        ).all()
+        delete_unused_sources(db, source_ids)
 
 
 @router.get("/chats/{chat_id}/operations/{operation_id}")
@@ -138,8 +186,8 @@ def get_operation(chat_id: UUID, operation_id: UUID, account: CurrentAccount, re
 @router.post("/chats/{chat_id}/turns", status_code=201)
 def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, response: Response):
     config = settings()
-    # Keep existing video-only operation fingerprints valid across upgrades.
-    excluded = set() if body.allow_external_knowledge else {"allow_external_knowledge"}
+    # Keep fingerprints for existing operations valid across upgrades.
+    excluded = {name for name in ("allow_external_knowledge", "use_rag") if not getattr(body, name)}
     fingerprint = hashlib.sha256(body.model_dump_json(exclude=excluded).encode()).hexdigest()
     with db_session() as db, db.begin():
         chat, source = owned_chat(db, account.id, chat_id, lock=True)
@@ -158,8 +206,12 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
         if body.prompt_id:
             prompt = owned_prompt(db, account.id, body.prompt_id)
             snapshot = {"title": prompt.title, "instructions": prompt.instructions, "complement": body.question}
+        use_rag = body.use_rag and bool(evidence)
+        if use_rag and not config.gemini_api_key:
+            raise error(503, "rag_unavailable")
 
-        prior = db.execute(select(Turn.question, Turn.prompt_snapshot, Turn.answer, Turn.web_answer, Turn.web_sources).where(
+        prior = db.execute(select(Turn.question, Turn.prompt_snapshot, Turn.answer, Turn.citations,
+                                  Turn.web_answer, Turn.web_sources).where(
             Turn.chat_id == chat.id, Turn.context_version == chat.context_version, Turn.status == "completed"
         ).order_by(Turn.created_at, Turn.id))
         video_metadata = {
@@ -170,9 +222,9 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
                 ("published_on", source.published_on.isoformat() if source.published_on else None),
             ) if value is not None
         }
-        def build(history, *, web=False):
+        def build(history, *, web=False, segments=() if use_rag else evidence):
             return build_messages(
-                evidence, history, body.question, snapshot, video_metadata=video_metadata, allow_external_knowledge=web,
+                segments, history, body.question, snapshot, video_metadata=video_metadata, allow_external_knowledge=web,
             )
 
         base_messages = build([])
@@ -181,10 +233,12 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
         web_tokens = input_token_bound(base_web_messages) if base_web_messages else 0
         estimated = max(video_tokens, web_tokens)
         history, web_history = [], []
-        for question, prompt, answer, web_answer, web_sources in prior.yield_per(20):
+        for question, prompt, answer, citations, web_answer, web_sources in prior.yield_per(20):
             if estimated > config.max_context_tokens:
                 break
             item = {"question": question, "prompt": prompt}
+            # Each turn can retrieve a different subset of the same transcript.
+            answer = answer_without_citations(answer, citations)
             if evidence:
                 # Older web turns can contain both types of material in the same answer.
                 video_item = {**item, "answer": None if web_sources and web_answer is None else answer}
@@ -227,19 +281,43 @@ def create_turn(chat_id: UUID, body: TurnInput, account: CurrentAccount, respons
         chat.updated_at = now
         db.add(turn)
 
+    rag_search = None
     try:
-        reply = generate(messages, key, evidence=evidence, web_messages=web_messages)
+        if use_rag:
+            query = rewrite_rag_query(
+                key, body.question, snapshot["instructions"] if snapshot else None,
+                language=source.language, history=web_history if web_messages is not None else history,
+            )
+            ranked = retrieve(config, source, evidence, turn.range_start, turn.range_end, query)
+            rag_search = {"query": query, "subtitle_ids": []}
+            evidence, messages, web_messages = fit_rag_context(
+                ranked, build, history, web_history, web_messages is not None, config.max_context_tokens,
+            )
+            rag_search["subtitle_ids"] = [segment["id"] for segment in evidence]
+        if use_rag and not evidence and web_messages is None:
+            reply = GeneratedTurn(ModelReply(
+                answer="No se encontraron subtítulos relevantes en el tramo seleccionado.",
+                citations=[], insufficient_evidence=True,
+            ))
+        else:
+            reply = generate(messages, key, evidence=evidence, web_messages=web_messages)
         video = reply.video
+        citations = verified_citations(video, evidence) if video else []
+        if use_rag:
+            # Keep restored excerpts within the exact evidence that supported the answer.
+            citations = [{**citation, "excerpt": citation["text"]} for citation in citations]
         outcome = {
             "status": "completed",
             "answer": video.answer if video else None,
-            "citations": verified_citations(video, evidence) if video else [],
+            "citations": citations,
             "web_answer": reply.web_answer, "web_sources": reply.web_sources,
             "insufficient_evidence": video.insufficient_evidence if video else not evidence,
         }
     except ModelFailure as failure:
         outcome = {"status": "failed", "error": str(failure)}
 
+    if rag_search is not None:
+        outcome["rag_search"] = rag_search
     with db_session() as db, db.begin():
         db.execute(update(Turn).where(Turn.id == turn.id, Turn.status == "pending").values(**outcome))
         saved = find_turn(db, chat_id, body.operation_id)

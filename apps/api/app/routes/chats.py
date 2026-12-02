@@ -12,6 +12,7 @@ from ..db import db_session
 from ..errors import error
 from ..extraction import extraction_slot
 from ..models import Chat, ChatTag, SavedPrompt, Source, Tag, Turn
+from ..sources import delete_unused_sources, lock_source_references
 from ..transcripts import list_subtitle_tracks, load_transcript, video_id
 from .auth import CurrentAccount
 
@@ -140,6 +141,7 @@ def create_chat(body: NewChat, account: CurrentAccount):
     with extraction_slot():
         source_data = load_transcript(identifier)
     with db_session() as db, db.begin():
+        lock_source_references(db)
         source = store_source(db, source_data)
         chat = Chat(account_id=account.id, source_id=source.id, range_start=0, range_end=source.duration)
         db.add(chat)
@@ -215,6 +217,7 @@ def update_subtitles(chat_id: UUID, account_id: UUID, selection: tuple[str, str]
         source_data = load_transcript(identifier, selection)
 
     with db_session() as db, db.begin():
+        lock_source_references(db)
         chat, previous = owned_chat(db, account_id, chat_id, lock=True)
         ensure_idle(db, chat.id)
         if refresh and previous.id != previous_source_id:
@@ -231,6 +234,8 @@ def update_subtitles(chat_id: UUID, account_id: UUID, selection: tuple[str, str]
             chat.source_id = source.id
             chat.context_version += 1
             chat.updated_at = datetime.now(timezone.utc)
+            db.flush()
+            delete_unused_sources(db, [previous.id])
         tags = chat_tags(db, account_id, [chat.id]).get(chat.id, [])
         return show_chat(chat, source, tags, source_data.get("subtitle_tracks"))
 
@@ -311,17 +316,24 @@ def get_transcript(chat_id: UUID, account: CurrentAccount, download: bool = Fals
 @router.delete("/chats/{chat_id}", status_code=204)
 def delete_chat(chat_id: UUID, account: CurrentAccount):
     with db_session() as db, db.begin():
+        lock_source_references(db)
         chat, _ = owned_chat(db, account.id, chat_id, lock=True)
         ensure_idle(db, chat.id)
+        source_ids = db.scalars(select(Turn.source_id).where(Turn.chat_id == chat.id).distinct()).all()
+        source_ids.append(chat.source_id)
         db.delete(chat)
+        db.flush()
+        delete_unused_sources(db, source_ids)
 
 
 @router.delete("/chats/{chat_id}/turns", status_code=204)
 def clear_turns(chat_id: UUID, account: CurrentAccount):
     with db_session() as db, db.begin():
+        lock_source_references(db)
         chat, _ = owned_chat(db, account.id, chat_id, lock=True)
         ensure_idle(db, chat.id)
-        db.execute(delete(Turn).where(Turn.chat_id == chat.id))
+        source_ids = db.scalars(delete(Turn).where(Turn.chat_id == chat.id).returning(Turn.source_id)).all()
+        delete_unused_sources(db, source_ids)
         chat.context_version += 1
         chat.updated_at = datetime.now(timezone.utc)
 

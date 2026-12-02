@@ -33,7 +33,9 @@ export function formatChatMarkdown(chat, turns) {
     }
 
     sections.push(`Tramo: ${formatDuration(turn.range.start)}–${formatDuration(turn.range.end)}`);
-    if (turn.insufficient_evidence) sections.push('Evidencia insuficiente en este tramo.');
+    if (turn.insufficient_evidence) {
+      sections.push(turn.citations?.length ? 'Evidencia parcial en este tramo.' : 'Evidencia insuficiente en este tramo.');
+    }
     if (turn.answer) sections.push(normalizeAnswerMarkdown(turn.answer));
     else if (!turn.insufficient_evidence) sections.push('No se pudo verificar la respuesta del vídeo.');
 

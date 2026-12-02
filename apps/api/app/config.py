@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     openrouter_model: str = ""
     openrouter_provider: str = ""
     openrouter_parallel_mode: Literal["basic", "fast"] = "basic"
+    gemini_api_key: str = ""
+    gemini_embedding_model: str = "gemini-embedding-001"
+    rag_chunk_seconds: PositiveInt = 15
+    rag_max_results: PositiveInt = 20
+    rag_cache_max_bytes: PositiveInt = 1_000_000_000
+    rag_timeout: PositiveInt = 45
     model_context_window: PositiveInt | None = None
     max_context_tokens: PositiveInt = 150_000
     max_output_tokens: PositiveInt = 3_500
@@ -62,6 +68,10 @@ class Settings(BaseSettings):
             raise ValueError("The configured input and output must fit MODEL_CONTEXT_WINDOW")
         if max(self.transcript_timeout, self.generation_timeout) > 24:
             raise ValueError("Upstream timeouts must leave headroom for HTTP API")
+        if not fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", self.gemini_embedding_model):
+            raise ValueError("GEMINI_EMBEDDING_MODEL must be a Gemini model ID")
+        if self.rag_timeout > 60:
+            raise ValueError("RAG_TIMEOUT must leave headroom for turn generation")
         return self
 
     @property

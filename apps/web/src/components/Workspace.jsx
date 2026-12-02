@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CirclePlay, LogOut, MessageCircle, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ChevronDown, CirclePlay, LogOut, MessageCircle, PanelLeftOpen, PanelRightClose, PanelRightOpen, Trash2 } from 'lucide-react';
 import brandLogo from '../assets/yt-chat-logo.svg?no-inline';
 import ChatDivider from './ChatDivider.jsx';
 import Sidebar from './Sidebar.jsx';
@@ -47,6 +47,7 @@ export default function Workspace({ account, onSessionEnd }) {
   const [transcriptResult, setTranscriptResult] = useState(null);
   const mutation = useRef(false);
   const profileRef = useRef(null);
+  const profileButtonRef = useRef(null);
   const promptSelection = useRef(null);
   const historyToggleRef = useRef(null);
   const mobileHistoryToggleRef = useRef(null);
@@ -298,8 +299,9 @@ export default function Workspace({ account, onSessionEnd }) {
     }, report);
   }
 
-  function send(question, prompt, operationId, allowExternalKnowledge) {
-    return run('turn', async () => {
+  async function send(question, prompt, operationId, allowExternalKnowledge, useRag) {
+    let result = 'sent';
+    const sent = await run('turn', async () => {
       setMobileView('chat');
       const path = `/chats/${chat.id}`;
       let turn;
@@ -310,11 +312,17 @@ export default function Workspace({ account, onSessionEnd }) {
           question: question || null,
           prompt_id: prompt?.id ?? null,
           allow_external_knowledge: allowExternalKnowledge,
+          use_rag: useRag,
         });
       } catch (error) {
+        if (error.code === 'context_too_large' && !useRag) {
+          result = 'context_too_large';
+          return;
+        }
         if (error.code === 'context_changed') storeChat(await api(path));
         throw error;
       }
+      if (turn.status === 'failed' && turn.error?.startsWith('rag_')) result = 'retry';
       setConversation(current => current?.id === chat.id
         ? { id: chat.id, turns: [...current.turns.filter(item => item.id !== turn.id), turn] }
         : current);
@@ -322,6 +330,7 @@ export default function Workspace({ account, onSessionEnd }) {
         ? { ...item, updatedAt: turn.created_at }
         : item).sort(compareChatActivity));
     });
+    return sent && result;
   }
 
   function confirmAction() {
@@ -351,6 +360,20 @@ export default function Workspace({ account, onSessionEnd }) {
         ? { ...current, turns: current.turns.filter(turn => turn.id !== turnId) }
         : current);
       setModal(null);
+    });
+  }
+
+  function openAccountDeletion() {
+    profileButtonRef.current?.focus();
+    setProfile(false);
+    setNotice('');
+    setModal({ type: 'delete-account' });
+  }
+
+  function confirmAccountDeletion() {
+    void run('delete-account', async () => {
+      await api('/auth/me', { method: 'DELETE' });
+      onSessionEnd(account);
     });
   }
 
@@ -433,8 +456,12 @@ export default function Workspace({ account, onSessionEnd }) {
         <img className="brand-mark" src={brandLogo} alt="" /><div><div className="brand-title">YT Chat <span className="beta">BETA</span></div><p>Preguntas respondidas con subtítulos de YouTube</p></div>
       </div>
       <div ref={profileRef} className="profile-area">
-        <button className="profile-button" onClick={() => setProfile(!profile)} aria-label="Menú de perfil" aria-expanded={profile}><span className="avatar">{initials}</span><span className="profile-info"><strong>{name}</strong></span><ChevronDown className="profile-chevron" size={16} /></button>
-        {profile && <div className="dropdown profile-dropdown"><strong>{name}</strong><button className="danger" disabled={Boolean(busy)} onClick={() => run('logout', async () => { await api('/auth/logout', { method: 'POST' }); onSessionEnd(account); })}><LogOut size={15} />Cerrar sesión</button></div>}
+        <button ref={profileButtonRef} className="profile-button" onClick={() => setProfile(!profile)} aria-label="Menú de perfil" aria-expanded={profile}><span className="avatar">{initials}</span><span className="profile-info"><strong>{name}</strong></span><ChevronDown className="profile-chevron" size={16} /></button>
+        {profile && <div className="dropdown profile-dropdown">
+          <strong>{name}</strong>
+          <button disabled={Boolean(busy)} onClick={() => run('logout', async () => { await api('/auth/logout', { method: 'POST' }); onSessionEnd(account); })}><LogOut size={15} />Cerrar sesión</button>
+          <button className="danger" disabled={Boolean(busy)} onClick={openAccountDeletion}><Trash2 size={15} />Eliminar cuenta</button>
+        </div>}
       </div>
     </header>
     {history.status === 'loading' && <main className="welcome" role="status">Cargando tu historial…</main>}
@@ -475,6 +502,14 @@ export default function Workspace({ account, onSessionEnd }) {
     </div>}
     {notice && !modal && <div className="toast" role="alert"><span>{notice}</span><button className="text-button" onClick={() => setNotice('')}>Cerrar</button></div>}
     {modal?.type === 'prompts' && <PromptsDialog prompts={prompts} initialText={modal.initialText} busy={Boolean(busy)} error={notice} onClose={closeModal} onSave={savePrompt} onDelete={deletePrompt} onSelect={id => { promptSelection.current?.(id); setModal(null); }} />}
+    {modal?.type === 'delete-account' && <Modal title="¿Eliminar tu cuenta de YT Chat?" onClose={closeModal}>
+      <p>Se borrarán permanentemente todos tus chats, mensajes, etiquetas y prompts guardados. Se cerrarán todas tus sesiones.</p>
+      {notice && <p className="field-error" role="alert">{notice}</p>}
+      <div className="modal-actions">
+        <button className="secondary" autoFocus disabled={Boolean(busy)} onClick={closeModal}>Cancelar</button>
+        <button className="primary destructive" disabled={Boolean(busy)} onClick={confirmAccountDeletion}>{busy === 'delete-account' ? 'Eliminando…' : 'Eliminar cuenta'}</button>
+      </div>
+    </Modal>}
     {modal?.type === 'delete-turn' && <Modal title="¿Eliminar la pregunta y su respuesta?" onClose={closeModal}>
       <p>Se borrará este intercambio del chat.</p>
       {notice && <p className="field-error" role="alert">{notice}</p>}

@@ -13,6 +13,8 @@
 | 5. Integrar chat e historial | Respuestas con citas y persistencia por usuario y rango | 2, 3 y 4 | Verificar seguimiento, cambio de rango, recarga, aislamiento y migración desde una base vacía y otra con datos |
 | 5b. Integrar prompts personales | Guardado por cuenta, selector y envío con complemento opcional | 5 | Verificar recuperación entre sesiones, aislamiento, gestión, envío sin complemento y conservación de instrucciones en turnos previos |
 | 5c. Organizar historial y accesos | Sidebar ocultable, tags y filtros, menú de chat, transcripción y guardado de prompts desde mensaje/borrador con búsqueda por título | 5 y 5b | Verificar persistencia, aislamiento, filtros, exportación sin alterar rango y eliminación y limpieza de mensajes conservando vídeo, tags y rango |
+| 5d. Activar RAG desde el chat | [RAG con LanceDB](features/transcript-rag.md), implementado localmente | 3, 4 y 5 | Medir precisión de citas y latencia con y sin caché usando los proveedores reales |
+| 5e. Eliminar cuenta | [Borrado desde el perfil](features/account-history.md#eliminar-la-cuenta), implementado | 2 y 5 | Verificar confirmación y vuelta al acceso en el entorno desplegado |
 | 6. Preparar entrega operable | Configuración, despliegue reproducible y diagnóstico | 5, 5b y 5c | Recorrido completo en AWS, pruebas de recuperación y guías basadas en comandos reales |
 | 7. Revisar protección de datos para la apertura pública | Evaluación del tratamiento de cuentas, chats, cookies y proveedores con usuarios reales | 6 | Revisión completada antes de habilitar el registro público o abrir el uso a terceros con sus datos reales |
 

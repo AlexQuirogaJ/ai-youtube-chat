@@ -251,6 +251,7 @@ Para el primer hito se propone una **cookie de sesión del navegador**, sin `Max
 | `POST /api/auth/google` | `{ "credential": "…" }` y la cookie de intento | `200` con el perfil y la cookie de sesión. `401` si falla la credencial o el intento. |
 | `GET /api/auth/me` | Cookie de sesión, si existe | `200` con el perfil o `401` si falta una sesión válida. |
 | `POST /api/auth/logout` | Cookie de sesión, si existe, y `Origin` permitido | `204` sin cuerpo y eliminación de la cookie. Si ya estaba cerrada, también devuelve `204`. |
+| `DELETE /api/auth/me` | Cookie de sesión válida y `Origin` permitido | `204` sin cuerpo y eliminación de la cookie tras borrar la cuenta de YT Chat y todas sus sesiones. [Flujo de borrado](c4/04-code-flows.md#5-eliminar-la-cuenta) |
 
 El perfil de respuesta usa un esquema Pydantic `UserResponse`. La propuesta es un `id` interno y un `display_name` opcional. Se incluiría `email` solo si la interfaz lo necesita. Los `POST` rechazan un origen inesperado con `403`. Las respuestas de autenticación se sirven con `Cache-Control: no-store`. Para abrir un chat concreto, FastAPI consulta por ID de chat **y** por ID de cuenta. [Cuenta e historial](../planning/features/account-history.md)
 
