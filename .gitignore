@@ -1,3 +1,4 @@
+.DS_Store
 /docs/architecture/diagrams/backups/
 /secrets/
 /.data/postgres/
